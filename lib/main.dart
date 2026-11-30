@@ -2438,7 +2438,8 @@ class _MainScreenState extends State<MainScreen> {
   bool advancedShowSteps = false;
   /// Tage mit „nicht richtig getrackt“ zählen nicht fürs Defizit / Phasen-Ziel.
   Map<String, bool> dayTrackedOk = {};
-  bool _dayCounts(String k) => dayTrackedOk[k] != false;
+  /// Tag zählt für Bilanz/Ziel nur, wenn etwas getrackt wurde und er nicht als „falsch getrackt“ markiert ist.
+  bool _dayCounts(String k) => dayTrackedOk[k] != false && _kcalEatenOnDay(k) > 0;
   bool get _showStepsCard =>
       nutritionMode == "Diät" ||
       (nutritionMode == "Advanced" && advancedShowSteps);
@@ -34974,6 +34975,15 @@ _pickField(
                 if (isRestDay(k)) return "rest";
                 return null;
               },
+              trackTag: (d) {
+                final k = dateKeyFromDate(d);
+                final today = _dateOnlyLocal(DateTime.now());
+                if (!_dateOnlyLocal(d).isBefore(today)) {
+                  return _kcalEatenOnDay(k) > 0 ? "ok" : null;
+                }
+                if (_kcalEatenOnDay(k) <= 0) return "none";
+                return dayTrackedOk[k] == false ? "off" : "ok";
+              },
               onDayPicked: (d) {
                 Navigator.of(ctx).pop(d);
               },
@@ -37361,6 +37371,7 @@ class _WeekStartCalendarPicker extends StatefulWidget {
     required this.legendText,
     required this.onDayPicked,
     this.dayTag,
+    this.trackTag,
   });
 
   final int weekStartWeekday;
@@ -37370,6 +37381,8 @@ class _WeekStartCalendarPicker extends StatefulWidget {
   final void Function(DateTime) onDayPicked;
   /// Markierung pro Tag: "cheat", "rest" oder null.
   final String? Function(DateTime)? dayTag;
+  /// "ok" = getrackt (zählt), "off" = getrackt, aber nicht zählen, "none" = nichts getrackt.
+  final String? Function(DateTime)? trackTag;
 
   @override
   State<_WeekStartCalendarPicker> createState() =>
@@ -37533,6 +37546,20 @@ class _WeekStartCalendarPickerState extends State<_WeekStartCalendarPicker> {
                             ),
                           ),
                         ),
+                        if (widget.trackTag?.call(d) != null)
+                          Positioned(
+                            left: 2,
+                            bottom: 1,
+                            child: Icon(
+                              widget.trackTag!(d) == "ok" ? Icons.check : Icons.close,
+                              size: 11,
+                              color: widget.trackTag!(d) == "ok"
+                                  ? const Color(0xFF81C784)
+                                  : (widget.trackTag!(d) == "off"
+                                      ? const Color(0xFFFFB74D)
+                                      : const Color(0xFFE57373)),
+                            ),
+                          ),
                         if (widget.dayTag?.call(d) != null)
                           Positioned(
                             right: 2,
@@ -37597,6 +37624,32 @@ class _WeekStartCalendarPickerState extends State<_WeekStartCalendarPicker> {
                 SizedBox(width: 4),
                 Text("Cheat Day",
                     style: TextStyle(fontSize: 11.5, color: Colors.white60)),
+              ],
+            ),
+          ],
+          if (widget.trackTag != null) ...[
+            const SizedBox(height: 6),
+            const Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.check, size: 14, color: Color(0xFF81C784)),
+                  SizedBox(width: 4),
+                  Text("Getrackt", style: TextStyle(fontSize: 11.5, color: Colors.white60)),
+                ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.close, size: 14, color: Color(0xFFE57373)),
+                  SizedBox(width: 4),
+                  Text("Nicht getrackt (zählt nicht)",
+                      style: TextStyle(fontSize: 11.5, color: Colors.white60)),
+                ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.close, size: 14, color: Color(0xFFFFB74D)),
+                  SizedBox(width: 4),
+                  Text("Als „nicht zählen“ markiert",
+                      style: TextStyle(fontSize: 11.5, color: Colors.white60)),
+                ]),
               ],
             ),
           ],
