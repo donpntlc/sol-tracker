@@ -9828,6 +9828,27 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "fstat_button": "Statistik",
+      "fstat_title": "Ess-Statistik",
+      "fstat_7": "7 Tage",
+      "fstat_30": "Monat",
+      "fstat_365": "Jahr",
+      "fstat_all": "Gesamt",
+      "fstat_days": "Getrackte Tage",
+      "fstat_avg_kcal": "Ø kcal / Tag",
+      "fstat_top_carbs": "Top 5 Kohlenhydrat-Quellen",
+      "fstat_top_protein": "Top 5 Eiweiss-Quellen",
+      "fstat_top_fat": "Top 5 Fett-Quellen",
+      "fstat_top_meals": "Top 5 Rezepte & Mahlzeiten",
+      "fstat_by_meal": "Am häufigsten pro Mahlzeit",
+      "fstat_perf": "Beste Performance (aus REPIT)",
+      "fstat_weight": "Gewicht im Zeitraum",
+      "fstat_w_low": "Tiefstes Gewicht",
+      "fstat_w_high": "Höchstes Gewicht",
+      "fstat_w_change": "Veränderung",
+      "fstat_times": "{n}× an {d} Tagen",
+      "fstat_empty": "Noch keine Daten in diesem Zeitraum.",
+      "fstat_hint": "Lebensmittel antippen = alle Tage, an denen du es gegessen hast. Nur Tage, die zählen (getrackt, nicht als „nicht zählen“ markiert).",
       "frac_wheel": "Mehr",
       "frac_title": "Bruchteil (⅛, ¼, ⅓, ½ …)",
       "frac_apply": "Übernehmen",
@@ -11315,6 +11336,27 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "fstat_button": "Statistics",
+      "fstat_title": "Food statistics",
+      "fstat_7": "7 days",
+      "fstat_30": "Month",
+      "fstat_365": "Year",
+      "fstat_all": "All",
+      "fstat_days": "Tracked days",
+      "fstat_avg_kcal": "Avg kcal / day",
+      "fstat_top_carbs": "Top 5 carb sources",
+      "fstat_top_protein": "Top 5 protein sources",
+      "fstat_top_fat": "Top 5 fat sources",
+      "fstat_top_meals": "Top 5 recipes & meals",
+      "fstat_by_meal": "Most frequent per meal",
+      "fstat_perf": "Best performance (from REPIT)",
+      "fstat_weight": "Weight in period",
+      "fstat_w_low": "Lowest weight",
+      "fstat_w_high": "Highest weight",
+      "fstat_w_change": "Change",
+      "fstat_times": "{n}× on {d} days",
+      "fstat_empty": "No data in this period yet.",
+      "fstat_hint": "Tap a food = all days you ate it. Only days that count (tracked, not marked as excluded).",
       "frac_wheel": "More",
       "frac_title": "Fraction (⅛, ¼, ⅓, ½ …)",
       "frac_apply": "Apply",
@@ -16929,6 +16971,344 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  // ───────────── Ess-Statistik ─────────────
+  void _openFoodStatsSheet() {
+    const gold = Color(0xFFC9A24A);
+    var period = 30; // Tage; 0 = gesamt
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.sol.scaffold,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => StatefulBuilder(builder: (c, setS) {
+        final today = DateTime.now();
+        final fromKey = period == 0
+            ? "0000-00-00"
+            : dateKeyFromDate(today.subtract(Duration(days: period - 1)));
+        final items = trackedFoods
+            .where((t) => t.dayKey.compareTo(fromKey) >= 0 && _dayCounts(t.dayKey))
+            .toList();
+        final days = items.map((e) => e.dayKey).toSet();
+        final nDays = days.length;
+        double sk = 0, sp = 0, sc = 0, sf = 0;
+        // Pro Lebensmittel: Gramm Makro, Anzahl, Tage
+        final byName = <String, ({double p, double c, double f, double k, int n, Set<String> d, Food food})>{};
+        final byMeal = <String, Map<String, int>>{};
+        for (final t in items) {
+          sk += t.calories;
+          sp += t.protein;
+          sc += t.carbs;
+          sf += t.fat;
+          final o = byName[t.food.name];
+          byName[t.food.name] = (
+            p: (o?.p ?? 0) + t.protein,
+            c: (o?.c ?? 0) + t.carbs,
+            f: (o?.f ?? 0) + t.fat,
+            k: (o?.k ?? 0) + t.calories,
+            n: (o?.n ?? 0) + 1,
+            d: {...?o?.d, t.dayKey},
+            food: t.food,
+          );
+          final m = byMeal.putIfAbsent(t.meal, () => {});
+          m[t.food.name] = (m[t.food.name] ?? 0) + 1;
+        }
+        List<MapEntry<String, ({double p, double c, double f, double k, int n, Set<String> d, Food food})>> top(
+            double Function(({double p, double c, double f, double k, int n, Set<String> d, Food food})) key,
+            {bool Function(Food)? only}) {
+          final l = byName.entries
+              .where((e) => key(e.value) > 0.5 && (only == null || only(e.value.food)))
+              .toList()
+            ..sort((a, b) => key(b.value).compareTo(key(a.value)));
+          return l.take(5).toList();
+        }
+
+        void showDays(String name) {
+          final list = items.where((t) => t.food.name == name).toList()
+            ..sort((a, b) => b.dayKey.compareTo(a.dayKey));
+          showModalBottomSheet<void>(
+            context: c,
+            isScrollControlled: true,
+            backgroundColor: const Color(0xFF1C1C1E),
+            shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+            builder: (c2) => SizedBox(
+              height: MediaQuery.of(c2).size.height * 0.6,
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 12, 4),
+                  child: Row(children: [
+                    Expanded(
+                        child: Text(name,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                    _sheetCloseButton(c2),
+                  ]),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+                    itemCount: list.length,
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                    itemBuilder: (_, i) {
+                      final t = list[i];
+                      final d = dateFromKey(t.dayKey);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Row(children: [
+                          SizedBox(
+                            width: 92,
+                            child: Text(
+                                "${_tWeekdayShort(d.weekday)} ${d.day}.${d.month}.${d.year % 100}",
+                                style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                          ),
+                          Expanded(
+                              child: Text(_displayMealName(t.meal),
+                                  style: const TextStyle(fontSize: 13, color: Colors.white54))),
+                          Text("${t.grams.round()} g · ${t.calories.round()} kcal",
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        ]),
+                      );
+                    },
+                  ),
+                ),
+              ]),
+            ),
+          );
+        }
+
+        Widget rows(String title, List<MapEntry<String, ({double p, double c, double f, double k, int n, Set<String> d, Food food})>> l,
+            String Function(({double p, double c, double f, double k, int n, Set<String> d, Food food})) val) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _dlgGroup(title),
+            if (l.isEmpty)
+              Text(t("fstat_empty"), style: const TextStyle(fontSize: 12.5, color: Colors.white54)),
+            for (var i = 0; i < l.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+              InkWell(
+                onTap: () => showDays(l[i].key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Row(children: [
+                    SizedBox(
+                      width: 22,
+                      child: Text("${i + 1}",
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w800, color: gold)),
+                    ),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(l[i].key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                        Text(tFmt("fstat_times", {"n": "${l[i].value.n}", "d": "${l[i].value.d.length}"}),
+                            style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+                      ]),
+                    ),
+                    Text(val(l[i].value),
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+                  ]),
+                ),
+              ),
+            ],
+          ]);
+        }
+
+        // Gewicht im Zeitraum
+        final wList = weightHistory.entries
+            .where((e) => e.key.compareTo(fromKey) >= 0)
+            .toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+        String fmtD(String k) {
+          final d = dateFromKey(k);
+          return "${d.day}.${d.month}.${d.year % 100}";
+        }
+
+        // REPIT: beste Lebensmittel fürs Training
+        final rp = _repitFoodStats().entries.where((e) => e.value.n >= 2).toList()
+          ..sort((a, b) {
+            double sc2(({int up, int mid, int down, int n, double? feel}) v) =>
+                (v.up - v.down) / v.n;
+            final x = sc2(b.value).compareTo(sc2(a.value));
+            return x != 0 ? x : b.value.n.compareTo(a.value.n);
+          });
+        final rpTop = rp.where((e) => e.value.up > e.value.down).take(5).toList();
+
+        Widget chip(String l, int v) {
+          final on = period == v;
+          return Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setS(() => period = v),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: on ? gold : Colors.white24),
+                  color: on ? gold.withValues(alpha: 0.12) : null,
+                ),
+                child: Text(l,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: on ? gold : Colors.white70)),
+              ),
+            ),
+          );
+        }
+
+        Widget kpi(String v, String l) => Expanded(
+              child: Column(children: [
+                Text(v, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: gold)),
+                Text(l, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+              ]),
+            );
+        final dv = nDays == 0 ? 1 : nDays;
+        bool isMeal(Food f) =>
+            f.isRecipe || f.category == "Rezepte" || f.category == "Mahlzeiten";
+        final mealSlots = meals.where((m) => (byMeal[m]?.isNotEmpty ?? false)).toList();
+
+        return SizedBox(
+          height: MediaQuery.of(c).size.height * 0.9,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 12, 6),
+              child: Row(children: [
+                Expanded(
+                  child: Text(t("fstat_title"),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                ),
+                _sheetCloseButton(c),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Row(children: [
+                chip(t("fstat_7"), 7),
+                const SizedBox(width: 6),
+                chip(t("fstat_30"), 30),
+                const SizedBox(width: 6),
+                chip(t("fstat_365"), 365),
+                const SizedBox(width: 6),
+                chip(t("fstat_all"), 0),
+              ]),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: gold.withValues(alpha: 0.35)),
+                    ),
+                    child: Column(children: [
+                      Row(children: [
+                        kpi("$nDays", t("fstat_days")),
+                        kpi("${(sk / dv).round()}", t("fstat_avg_kcal")),
+                      ]),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        kpi("${(sp / dv).round()} g", "Ø P"),
+                        kpi("${(sc / dv).round()} g", "Ø K"),
+                        kpi("${(sf / dv).round()} g", "Ø F"),
+                      ]),
+                    ]),
+                  ),
+                  rows(t("fstat_top_carbs"), top((v) => v.c), (v) => "${v.c.round()} g K"),
+                  rows(t("fstat_top_protein"), top((v) => v.p), (v) => "${v.p.round()} g P"),
+                  rows(t("fstat_top_fat"), top((v) => v.f), (v) => "${v.f.round()} g F"),
+                  rows(t("fstat_top_meals"), top((v) => v.n.toDouble(), only: isMeal), (v) => "${v.n}×"),
+                  if (mealSlots.isNotEmpty) ...[
+                    _dlgGroup(t("fstat_by_meal")),
+                    for (var i = 0; i < mealSlots.length; i++) ...[
+                      if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                      Builder(builder: (_) {
+                        final m = byMeal[mealSlots[i]]!;
+                        final l = m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(_displayMealName(mealSlots[i]),
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w800, color: gold)),
+                            const SizedBox(height: 3),
+                            Text(l.take(3).map((e) => "${e.key} (${e.value}×)").join(" · "),
+                                style: const TextStyle(fontSize: 13, color: Colors.white70, height: 1.35)),
+                          ]),
+                        );
+                      }),
+                    ],
+                  ],
+                  if (rpTop.isNotEmpty) ...[
+                    _dlgGroup(t("fstat_perf")),
+                    for (var i = 0; i < rpTop.length; i++) ...[
+                      if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Row(children: [
+                          SizedBox(
+                            width: 22,
+                            child: Text("${i + 1}",
+                                style: const TextStyle(
+                                    fontSize: 14, fontWeight: FontWeight.w800, color: gold)),
+                          ),
+                          Expanded(
+                            child: Text(
+                                rpTop[i].key.isEmpty
+                                    ? "?"
+                                    : rpTop[i].key[0].toUpperCase() + rpTop[i].key.substring(1),
+                                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                          ),
+                          Text("👍 ${rpTop[i].value.up} · 👎 ${rpTop[i].value.down}",
+                              style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+                        ]),
+                      ),
+                    ],
+                  ],
+                  if (wList.isNotEmpty) ...[
+                    _dlgGroup(t("fstat_weight")),
+                    Builder(builder: (_) {
+                      final lo = wList.reduce((a, b) => a.value.kg <= b.value.kg ? a : b);
+                      final hi = wList.reduce((a, b) => a.value.kg >= b.value.kg ? a : b);
+                      final ch = wList.last.value.kg - wList.first.value.kg;
+                      Widget line(String l, String v) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(children: [
+                              Expanded(
+                                  child: Text(l,
+                                      style: const TextStyle(fontSize: 13.5, color: Colors.white70))),
+                              Text(v,
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                            ]),
+                          );
+                      const dvd = Divider(height: 1, color: Color(0x1FFFFFFF));
+                      return Column(children: [
+                        line(t("fstat_w_low"), "${lo.value.kg.toStringAsFixed(1)} kg · ${fmtD(lo.key)}"),
+                        dvd,
+                        line(t("fstat_w_high"), "${hi.value.kg.toStringAsFixed(1)} kg · ${fmtD(hi.key)}"),
+                        dvd,
+                        line(t("fstat_w_change"),
+                            "${ch >= 0 ? "+" : ""}${ch.toStringAsFixed(1)} kg (${fmtD(wList.first.key)} → ${fmtD(wList.last.key)})"),
+                      ]);
+                    }),
+                  ],
+                  const SizedBox(height: 10),
+                  Text(t("fstat_hint"),
+                      style: const TextStyle(fontSize: 11.5, color: Colors.white38, height: 1.35)),
+                ],
+              ),
+            ),
+          ]),
+        );
+      }),
+    );
+  }
+
   /// Pro Mahlzeit aufklappbar: gegessene Lebensmittel (Tagesübersicht).
   Widget _buildDailyOverviewMealFoodExpansions() {
     return Column(
@@ -16945,6 +17325,21 @@ class _MainScreenState extends State<MainScreen> {
             onPressed: _openDayFoodsSheet,
             icon: const Icon(Icons.list_alt, size: 18),
             label: Text(t("dayfoods_button"),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ),
+        ),
+        const Divider(height: 1, color: Color(0x1FFFFFFF)),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: const Color(0xFFC9A24A),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            onPressed: _openFoodStatsSheet,
+            icon: const Icon(Icons.insights_outlined, size: 18),
+            label: Text(t("fstat_button"),
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           ),
         ),
