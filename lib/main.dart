@@ -9828,6 +9828,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "solrec_title": "SOL-Empfehlung",
+      "solrec_add": "Eintragen",
+      "solrec_added": "SOL-Empfehlung eingetragen",
       "fstat_button": "Statistik",
       "fstat_title": "Ess-Statistik",
       "fstat_7": "7 Tage",
@@ -11336,6 +11339,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "solrec_title": "SOL pick",
+      "solrec_add": "Log",
+      "solrec_added": "SOL pick logged",
       "fstat_button": "Statistics",
       "fstat_title": "Food statistics",
       "fstat_7": "7 days",
@@ -25420,11 +25426,89 @@ _pickField(
             _plannedFoodsBlock("Pre-Workout", workoutBlock: true),
             if (sectionOpen) ...[
               _categoryExpandDivider(),
+              _solWorkoutRecCard("Pre-Workout"),
+              _solWorkoutRecCard("Post-Workout"),
               _workoutBlockMacroTableBlock(),
             ],
           ],
         ),
       ),
+    );
+  }
+
+  /// SOL-Empfehlung Training: Magerquark-Proteinshake + Haferflocken,
+  /// Haferflocken im Verhältnis zum eigenen KH-Tagesziel
+  /// (Referenz: 250 g KH → 80 g vor / 50 g nach dem Training).
+  (Food, double, Food, double)? _solWorkoutRec(String meal) {
+    final shake = _foodByName("Magerquark Proteinshake");
+    final oats = _foodByName("Haferflocken");
+    if (shake == null || oats == null) return null;
+    final carbs = effectiveMacroGoalsForDay(selectedDayKey).carbs;
+    if (carbs <= 0) return null;
+    final isPre = _baseMeal(meal) == "Pre-Workout";
+    final base = isPre ? "Pre-Workout" : "Post-Workout";
+    final n = meals.where((m) => _baseMeal(m) == base).length.clamp(1, 3);
+    var g = carbs * (isPre ? 80 : 50) / 250 / n;
+    if (isRestDay(selectedDayKey)) g /= 2;
+    g = ((g / 5).round() * 5).clamp(10, 250).toDouble();
+    final shakeG = _defaultPortion(shake).$2 / n;
+    return (shake, shakeG.roundToDouble(), oats, g);
+  }
+
+  Widget _solWorkoutRecCard(String meal) {
+    final r = _solWorkoutRec(meal);
+    if (r == null) return const SizedBox.shrink();
+    const gold = Color(0xFFC9A24A);
+    final (shake, sg, oats, og) = r;
+    final k = shake.calories * sg / 100 + oats.calories * og / 100;
+    final p = shake.protein * sg / 100 + oats.protein * og / 100;
+    final c = shake.carbs * sg / 100 + oats.carbs * og / 100;
+    final f = shake.fat * sg / 100 + oats.fat * og / 100;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: gold.withValues(alpha: 0.45)),
+        color: gold.withValues(alpha: 0.06),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              "${t("solrec_title").toUpperCase()} · ${_displayMealName(meal).toUpperCase()}",
+              style: const TextStyle(
+                  fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 1.1, color: gold),
+            ),
+            const SizedBox(height: 4),
+            Text("${shake.name} ${sg.round()} g  +  ${oats.name} ${og.round()} g",
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text("${k.round()} kcal · P ${p.round()} · K ${c.round()} · F ${f.round()}",
+                style: const TextStyle(fontSize: 12, color: Colors.white60)),
+          ]),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: gold),
+          onPressed: () {
+            final now = DateTime.now().millisecondsSinceEpoch;
+            setState(() {
+              trackedFoods.add(TrackedFood(
+                  food: shake, grams: sg, meal: meal, dayKey: selectedDayKey)
+                ..at = now);
+              trackedFoods.add(TrackedFood(
+                  food: oats, grams: og, meal: meal, dayKey: selectedDayKey)
+                ..at = now);
+            });
+            _updateMealTotals();
+            _saveAppState();
+            _applyDailyKcalOverSchedule();
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(t("solrec_added"))));
+          },
+          child: Text(t("solrec_add")),
+        ),
+      ]),
     );
   }
 
@@ -26192,6 +26276,8 @@ _pickField(
             _plannedFoodsBlock(meal),
             if (sectionOpen) ...[
               _categoryExpandDivider(),
+              if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout")
+                _solWorkoutRecCard(meal),
               _mealMacroTableBlock(meal),
             ],
           ],
