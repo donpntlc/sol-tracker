@@ -3764,8 +3764,22 @@ class _MainScreenState extends State<MainScreen> {
                       },
                     ),
               onTap: () {
-                Navigator.pop(ctx);
-                _applyMealTemplate(meal, tpl);
+                final foods = <Food>[
+                  for (final n in items)
+                    if (_foodByName(n) != null) _foodByName(n)!
+                ];
+                if (foods.isEmpty) return;
+                final solved = _solveMealTemplate(meal, foods);
+                _showFoodListSheet(
+                  title: tpl["name"].toString(),
+                  desc: tpl["desc"]?.toString(),
+                  items: [for (var i = 0; i < foods.length; i++) (foods[i], solved[i])],
+                  actionLabel: t("flist_apply"),
+                  onAction: () {
+                    Navigator.pop(ctx);
+                    _applyMealTemplate(meal, tpl);
+                  },
+                );
               },
             ),
             );
@@ -9832,6 +9846,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "flist_items": "Zutaten",
+      "flist_recipe": "Rezept",
+      "flist_apply": "Übernehmen & anpassen",
+      "solrec_desc": "Haferflocken im Verhältnis zu deinem Kohlenhydrat-Ziel. Antippen = Details zum Lebensmittel bzw. Rezept.",
       "solrec_title": "SOL-Empfehlung",
       "solrec_add": "Eintragen",
       "solrec_added": "SOL-Empfehlung eingetragen",
@@ -11343,6 +11361,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "flist_items": "Ingredients",
+      "flist_recipe": "Recipe",
+      "flist_apply": "Use & adjust",
+      "solrec_desc": "Oats scaled to your carb target. Tap an item for details.",
       "solrec_title": "SOL pick",
       "solrec_add": "Log",
       "solrec_added": "SOL pick logged",
@@ -25440,6 +25462,172 @@ _pickField(
     );
   }
 
+  /// Mahlzeit / Empfehlung aufgelistet: jede Zutat mit Bild, Menge, Nährwerten;
+  /// Rezepte zeigen zusätzlich ihre Zutaten. Antippen = Details.
+  Future<void> _showFoodListSheet({
+    required String title,
+    String? desc,
+    required List<(Food, double?)> items,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    const gold = Color(0xFFC9A24A);
+    double tk = 0, tp = 0, tc = 0, tf = 0;
+    final hasG = items.every((e) => e.$2 != null);
+    for (final e in items) {
+      final g = e.$2 ?? 0;
+      tk += e.$1.calories * g / 100;
+      tp += e.$1.protein * g / 100;
+      tc += e.$1.carbs * g / 100;
+      tf += e.$1.fat * g / 100;
+    }
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.sol.scaffold,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (c) => SizedBox(
+        height: MediaQuery.of(c).size.height * 0.85,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 12, 4),
+            child: Row(children: [
+              Expanded(
+                child: Text(title,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              ),
+              _sheetCloseButton(c),
+            ]),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              children: [
+                if (desc != null && desc.isNotEmpty)
+                  Text(desc, style: const TextStyle(fontSize: 13, color: Colors.white60, height: 1.4)),
+                if (hasG) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: gold.withValues(alpha: 0.4)),
+                    ),
+                    child: Row(children: [
+                      for (final x in [
+                        ("${tk.round()}", "kcal"),
+                        ("${tp.round()} g", "P"),
+                        ("${tc.round()} g", "K"),
+                        ("${tf.round()} g", "F"),
+                      ])
+                        Expanded(
+                          child: Column(children: [
+                            Text(x.$1,
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.w800, color: gold)),
+                            Text(x.$2, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                          ]),
+                        ),
+                    ]),
+                  ),
+                ],
+                _dlgGroup(t("flist_items")),
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                  Builder(builder: (_) {
+                    final f = items[i].$1;
+                    final g = items[i].$2;
+                    final isRec = f.isRecipe || f.ingredients.isNotEmpty;
+                    final k = g == null ? f.calories : f.calories * g / 100;
+                    return InkWell(
+                      onTap: () => _showRecipeInfoDialog(f),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: _foodThumbnail(f, size: 52),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Row(children: [
+                                  Flexible(
+                                    child: Text(f.name,
+                                        style: const TextStyle(
+                                            fontSize: 15, fontWeight: FontWeight.w700)),
+                                  ),
+                                  if (isRec) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: gold.withValues(alpha: 0.5)),
+                                      ),
+                                      child: Text(t("flist_recipe"),
+                                          style: const TextStyle(fontSize: 10.5, color: gold)),
+                                    ),
+                                  ],
+                                ]),
+                                const SizedBox(height: 2),
+                                Text(
+                                    g == null
+                                        ? "${f.calories.round()} kcal / 100 g · P ${f.protein.round()} · K ${f.carbs.round()} · F ${f.fat.round()}"
+                                        : "${g.round()} g · ${k.round()} kcal · P ${(f.protein * g / 100).round()} · K ${(f.carbs * g / 100).round()} · F ${(f.fat * g / 100).round()}",
+                                    style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                              ]),
+                            ),
+                            const Icon(Icons.chevron_right, color: Colors.white38),
+                          ]),
+                          if (isRec && f.ingredients.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 64, top: 6),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final ing in f.ingredients)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 2),
+                                      child: Text("•  $ing",
+                                          style: const TextStyle(
+                                              fontSize: 12.5, color: Colors.white70, height: 1.3)),
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ]),
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+          if (actionLabel != null && onAction != null)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.pop(c);
+                      onAction();
+                    },
+                    child: Text(actionLabel),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
   /// SOL-Empfehlung Training: Magerquark-Proteinshake + Haferflocken,
   /// Haferflocken im Verhältnis zum eigenen KH-Tagesziel
   /// (Referenz: 250 g KH → 80 g vor / 50 g nach dem Training).
@@ -25468,7 +25656,32 @@ _pickField(
     final p = shake.protein * sg / 100 + oats.protein * og / 100;
     final c = shake.carbs * sg / 100 + oats.carbs * og / 100;
     final f = shake.fat * sg / 100 + oats.fat * og / 100;
-    return Container(
+    void doAdd() {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      setState(() {
+        trackedFoods.add(TrackedFood(food: shake, grams: sg, meal: meal, dayKey: selectedDayKey)
+          ..at = now);
+        trackedFoods.add(TrackedFood(food: oats, grams: og, meal: meal, dayKey: selectedDayKey)
+          ..at = now);
+      });
+      _updateMealTotals();
+      _saveAppState();
+      _applyDailyKcalOverSchedule();
+      onDone?.call();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(t("solrec_added"))));
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _showFoodListSheet(
+        title: "${t("solrec_title")} · ${_displayMealName(meal)}",
+        desc: t("solrec_desc"),
+        items: [(shake, sg), (oats, og)],
+        actionLabel: t("solrec_add"),
+        onAction: doAdd,
+      ),
+      child: Container(
       margin: const EdgeInsets.fromLTRB(2, 6, 2, 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       decoration: BoxDecoration(
@@ -25494,26 +25707,11 @@ _pickField(
         ),
         TextButton(
           style: TextButton.styleFrom(foregroundColor: gold),
-          onPressed: () {
-            final now = DateTime.now().millisecondsSinceEpoch;
-            setState(() {
-              trackedFoods.add(TrackedFood(
-                  food: shake, grams: sg, meal: meal, dayKey: selectedDayKey)
-                ..at = now);
-              trackedFoods.add(TrackedFood(
-                  food: oats, grams: og, meal: meal, dayKey: selectedDayKey)
-                ..at = now);
-            });
-            _updateMealTotals();
-            _saveAppState();
-            _applyDailyKcalOverSchedule();
-            onDone?.call();
-            ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(t("solrec_added"))));
-          },
+          onPressed: doAdd,
           child: Text(t("solrec_add")),
         ),
       ]),
+    ),
     );
   }
 
