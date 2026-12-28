@@ -3792,6 +3792,10 @@ class _MainScreenState extends State<MainScreen> {
                   const SizedBox(height: 4),
                   Text(t("meal_tpl_sub"),
                       style: TextStyle(fontSize: 12.5, color: context.sol.muted, height: 1.35)),
+                  if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout") ...[
+                    const SizedBox(height: 10),
+                    _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
+                  ],
                   const SizedBox(height: 14),
                   Text(t("meal_tpl_mine"),
                       style: const TextStyle(
@@ -25455,7 +25459,7 @@ _pickField(
     return (shake, shakeG.roundToDouble(), oats, g);
   }
 
-  Widget _solWorkoutRecCard(String meal) {
+  Widget _solWorkoutRecCard(String meal, {VoidCallback? onDone}) {
     final r = _solWorkoutRec(meal);
     if (r == null) return const SizedBox.shrink();
     const gold = Color(0xFFC9A24A);
@@ -25503,6 +25507,7 @@ _pickField(
             _updateMealTotals();
             _saveAppState();
             _applyDailyKcalOverSchedule();
+            onDone?.call();
             ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text(t("solrec_added"))));
           },
