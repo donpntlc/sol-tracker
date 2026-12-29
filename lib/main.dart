@@ -14025,11 +14025,17 @@ class _MainScreenState extends State<MainScreen> {
         portionHint:
             "1 Portion (Dip + 200 g Gurke in Scheiben) ≈ 520 g · ~241 kcal — viel Volumen, viel Protein",
         ingredients: [
-          "Gleiche Basis wie Magerquark Kräuter-Dip: Magerquark, Wasser, Knoblauch, Dill, Salz, Pfeffer, Zitronensaft (s. Dip-Rezept).",
+          "Magerquark (z. B. Berchtesgadener Land), 250 g",
+          "Mineralwasser, still, 50 ml",
+          "Knoblauch, frisch, 1 Stück (ca. 3 g) — oder Knoblauchpulver ½ EL (ca. 4 g)",
+          "Dill, frisch, ½ TL (ca. 2,5 g)",
+          "Speisesalz, 1 Prise (ca. 1 g)",
+          "Schwarzer Pfeffer, ½ EL (ca. 3 g)",
+          "Zitronensaft, frisch, 1 EL (ca. 6 ml)",
           "Gurke, frisch, in Scheiben, 200 g",
         ],
         instructions: [
-          "Dip nach Magerquark Kräuter-Dip zubereiten.",
+          "Magerquark mit dem Mineralwasser glatt rühren. Knoblauch pressen, Dill hacken, mit Salz, Pfeffer und Zitronensaft unterrühren.",
           "Gurke waschen, in dünne Scheiben schneiden.",
           "Gurke untermischen — kurz ziehen lassen, abschmecken. Hohes Volumen, wenig kcal, hoher Proteingehalt pro Portion.",
         ],
