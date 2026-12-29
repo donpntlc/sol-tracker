@@ -5783,14 +5783,36 @@ class _MainScreenState extends State<MainScreen> {
                             if (meal != _kMergedMealCardId)
                               ("tpl", Icons.restaurant, t("pick_mode_meal")),
                             ("gen", Icons.auto_awesome_outlined, t("generator")),
+                            ("scan", Icons.qr_code_scanner, t("pick_mode_scan")),
                             ("ai_photo", Icons.photo_camera_outlined, t("pick_mode_ai")),
                           ])
                             Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: m.$1 == "food"
-                                    ? null
+                                onTap: (m.$1 == "food" || m.$1 == "ai_photo")
+                                    ? (m.$1 == "ai_photo"
+                                        ? () => ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text(t("pick_mode_ai_soon"))))
+                                        : null)
+                                    : m.$1 == "scan"
+                                    ? () async {
+                                        final fetch = await _barcodeOpenFoodLookup();
+                                        if (fetch == null || !ctx.mounted) return;
+                                        Food? hit;
+                                        if (fetch.barcode.isNotEmpty) {
+                                          for (final f in foodDatabase) {
+                                            if (_sameBarcode(f.offBarcode, fetch.barcode)) {
+                                              hit = f;
+                                              break;
+                                            }
+                                          }
+                                        }
+                                        hit ??= await _showOffPreviewFromOff(fetch);
+                                        if (hit == null || !ctx.mounted) return;
+                                        final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
+                                        if (added && ctx.mounted) Navigator.pop(ctx);
+                                      }
                                     : () {
                                         Navigator.pop(ctx);
                                         if (m.$1 == "tpl") {
@@ -5801,7 +5823,9 @@ class _MainScreenState extends State<MainScreen> {
                                           unawaited(_openAiPhotoTrackFlow(meal));
                                         }
                                       },
-                                child: Container(
+                                child: Opacity(
+                                  opacity: m.$1 == "ai_photo" ? 0.35 : 1,
+                                  child: Container(
                                   width: 78,
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(12),
@@ -5829,6 +5853,7 @@ class _MainScreenState extends State<MainScreen> {
                                               color: m.$1 == "food" ? gold : Colors.white70)),
                                     ],
                                   ),
+                                ),
                                 ),
                               ),
                             ),
@@ -9918,6 +9943,8 @@ class _MainScreenState extends State<MainScreen> {
       "pick_mode_search": "Suche",
       "pick_mode_meal": "Mahlzeit",
       "pick_mode_ai": "KI-Foto",
+      "pick_mode_scan": "Barcode",
+      "pick_mode_ai_soon": "KI-Foto kommt bald",
       "flist_items": "Zutaten",
       "flist_recipe": "Rezept",
       "flist_apply": "Übernehmen & anpassen",
@@ -11436,6 +11463,8 @@ class _MainScreenState extends State<MainScreen> {
       "pick_mode_search": "Search",
       "pick_mode_meal": "Meal",
       "pick_mode_ai": "AI photo",
+      "pick_mode_scan": "Barcode",
+      "pick_mode_ai_soon": "AI photo coming soon",
       "flist_items": "Ingredients",
       "flist_recipe": "Recipe",
       "flist_apply": "Use & adjust",
