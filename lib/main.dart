@@ -3628,6 +3628,8 @@ class _MainScreenState extends State<MainScreen> {
   static const bool _plusOpensSearch = true;
   /// Test: Mahlzeit öffnet sich im Auswahl-Fenster unter der Leiste (false = altes Verhalten).
   static const bool _pickerInlineTabs = true;
+  /// Generator als Knopf „Zutaten selbst wählen“ in Mahlzeit statt eigener Kachel (false = eigene Kachel).
+  static const bool _genInMealTab = true;
 
   List<PopupMenuEntry<String>> _mealAddMenuItems({bool withTemplates = true}) {
     const gold = Color(0xFFC9A24A);
@@ -3731,7 +3733,8 @@ class _MainScreenState extends State<MainScreen> {
       );
 
   /// Inhalt der Mahlzeiten-Auswahl (für Blatt und Tab im Auswahl-Fenster).
-  Widget _mealTemplatesContent(String meal, StateSetter setL, BuildContext ctx) {
+  Widget _mealTemplatesContent(String meal, StateSetter setL, BuildContext ctx,
+      {VoidCallback? onBuildYourself}) {
           Widget tile(Map<String, dynamic> tpl) {
             final items = (tpl["items"] as List).map((e) => e.toString()).toList();
             final isSol = tpl["sol"] == true;
@@ -3853,6 +3856,42 @@ class _MainScreenState extends State<MainScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+                  if (onBuildYourself != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: onBuildYourself,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                          ),
+                          child: Row(children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                color: const Color(0xFFC9A24A).withValues(alpha: 0.12),
+                              ),
+                              child: const Icon(Icons.tune, color: Color(0xFFC9A24A), size: 20),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(t("tpl_build_own"),
+                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                                Text(t("tpl_build_own_sub"),
+                                    style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                              ]),
+                            ),
+                            const Icon(Icons.chevron_right, color: Colors.white38),
+                          ]),
+                        ),
+                      ),
+                    ),
                   if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout") ...[
                     const SizedBox(height: 10),
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
@@ -6079,7 +6118,8 @@ class _MainScreenState extends State<MainScreen> {
                             ("food", Icons.search, t("pick_mode_search")),
                             if (meal != _kMergedMealCardId)
                               ("tpl", Icons.restaurant, t("pick_mode_meal")),
-                            ("gen", Icons.auto_awesome_outlined, t("generator")),
+                            if (!_genInMealTab)
+                              ("gen", Icons.auto_awesome_outlined, t("generator")),
                             ("scan", Icons.qr_code_scanner, t("pick_mode_scan")),
                             ("ai_photo", Icons.photo_camera_outlined, t("pick_mode_ai")),
                           ])
@@ -6145,11 +6185,11 @@ class _MainScreenState extends State<MainScreen> {
                                   width: 78,
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(12),
-                                    color: m.$1 == pickTab
+                                    color: (m.$1 == pickTab || (m.$1 == "tpl" && pickTab == "gen" && _genInMealTab))
                                         ? gold.withValues(alpha: 0.14)
                                         : context.sol.card,
                                     border: Border.all(
-                                        color: m.$1 == pickTab
+                                        color: (m.$1 == pickTab || (m.$1 == "tpl" && pickTab == "gen" && _genInMealTab))
                                             ? gold
                                             : Colors.white.withValues(alpha: 0.14)),
                                   ),
@@ -6163,10 +6203,10 @@ class _MainScreenState extends State<MainScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                               fontSize: 11.5,
-                                              fontWeight: m.$1 == pickTab
+                                              fontWeight: (m.$1 == pickTab || (m.$1 == "tpl" && pickTab == "gen" && _genInMealTab))
                                                   ? FontWeight.w800
                                                   : FontWeight.w600,
-                                              color: m.$1 == pickTab ? gold : Colors.white70)),
+                                              color: (m.$1 == pickTab || (m.$1 == "tpl" && pickTab == "gen" && _genInMealTab)) ? gold : Colors.white70)),
                                     ],
                                   ),
                                 ),
@@ -6185,7 +6225,18 @@ class _MainScreenState extends State<MainScreen> {
                     Expanded(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        child: _mealTemplatesContent(meal, setL, ctx),
+                        child: _mealTemplatesContent(meal, setL, ctx,
+                            onBuildYourself: _genInMealTab
+                                ? () {
+                                    _updateMealTotals();
+                                    _openSmartMealGenerator(meal,
+                                        initialTab: 1,
+                                        embed: (b) => setL(() {
+                                              genBody = b;
+                                              pickTab = "gen";
+                                            }));
+                                  }
+                                : null),
                       ),
                     )
                   else ...[
@@ -10270,6 +10321,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "tpl_build_own": "Zutaten selbst wählen",
+      "tpl_build_own_sub": "Protein, KH & Fett aussuchen – SOL rechnet die Mengen",
       "tpl_fav": "Favorit",
       "tpl_fav_max": "Maximal 3 Favoriten – zuerst einen anderen entfernen.",
       "tpl_fav_group": "Favoriten",
@@ -11798,6 +11851,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "tpl_build_own": "Pick ingredients yourself",
+      "tpl_build_own_sub": "Choose protein, carbs & fat – SOL calculates amounts",
       "tpl_fav": "Favourite",
       "tpl_fav_max": "Max. 3 favourites – remove one first.",
       "tpl_fav_group": "Favourites",
@@ -31717,6 +31772,7 @@ _pickField(
 
   void _openSmartMealGenerator(String meal,
       {bool dayScope = false,
+      int initialTab = 0,
       void Function(Widget Function(BuildContext, BuildContext, StateSetter))? embed}) {
     final embeddedMode = embed != null;
     // Alter Generator wird nicht mehr geöffnet: Sonderkarten auf eine echte Mahlzeit abbilden.
@@ -31737,7 +31793,7 @@ _pickField(
     var flavor = "all";
     var vegan = false;
     var scopeDay = dayScope;
-    var tab = 0; // 0 = Kombis, 1 = Baukasten
+    var tab = initialTab; // 0 = Kombis, 1 = Baukasten
     Food? pickP;
     Food? pickC;
     Food? pickF;
