@@ -5693,7 +5693,8 @@ class _MainScreenState extends State<MainScreen> {
 
   Future<void> _openFoodPicker(String meal, {String? fillTag}) async {
     _pickerPer100 = true; // beim Öffnen immer pro 100 g
-    var pickTab = "food"; // food | tpl (inline unter der Leiste)
+    var pickTab = "food"; // food | tpl | gen (inline unter der Leiste)
+    Widget Function(BuildContext, BuildContext, StateSetter)? genBody;
     await _loadTplPrefs();
     var q = "";
     final usage = _foodUsageCounts();
@@ -6112,7 +6113,22 @@ class _MainScreenState extends State<MainScreen> {
                                     : (_pickerInlineTabs && m.$1 == "tpl")
                                     ? () => setL(() => pickTab = pickTab == "tpl" ? "food" : "tpl")
                                     : (_pickerInlineTabs && m.$1 == "gen")
-                                    ? () => openMealGenerator(meal: meal)
+                                    ? () {
+                                        if (_isMealMergedLocked(meal)) {
+                                          unawaited(_showMergedMealLockedDialog());
+                                          return;
+                                        }
+                                        if (pickTab == "gen") {
+                                          setL(() => pickTab = "food");
+                                          return;
+                                        }
+                                        _updateMealTotals();
+                                        _openSmartMealGenerator(meal,
+                                            embed: (b) => setL(() {
+                                                  genBody = b;
+                                                  pickTab = "gen";
+                                                }));
+                                      }
                                     : () {
                                         Navigator.pop(ctx);
                                         if (m.$1 == "tpl") {
@@ -6160,7 +6176,12 @@ class _MainScreenState extends State<MainScreen> {
                         ],
                       ),
                     ),
-                  if (pickTab == "tpl")
+                  if (pickTab == "gen" && genBody != null)
+                    Expanded(
+                      child: StatefulBuilder(
+                          builder: (c, setG) => genBody!(ctx, c, setG)),
+                    )
+                  else if (pickTab == "tpl")
                     Expanded(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -31694,7 +31715,10 @@ _pickField(
     return true;
   }
 
-  void _openSmartMealGenerator(String meal, {bool dayScope = false}) {
+  void _openSmartMealGenerator(String meal,
+      {bool dayScope = false,
+      void Function(Widget Function(BuildContext, BuildContext, StateSetter))? embed}) {
+    final embeddedMode = embed != null;
     // Alter Generator wird nicht mehr geöffnet: Sonderkarten auf eine echte Mahlzeit abbilden.
     if (!mealMacros.containsKey(meal)) {
       if (meal == _kWorkoutBlockMealId && mealMacros.containsKey("Pre-Workout")) {
@@ -31973,13 +31997,7 @@ _pickField(
       _applyDailyKcalOverSchedule();
     }
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.sol.scaffold,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheetCtx) => StatefulBuilder(builder: (ctx, setG) {
+    Widget genBody(BuildContext sheetCtx, BuildContext ctx, StateSetter setG) {
         Widget pill(String label, bool sel, VoidCallback onTap) => Expanded(
               child: GestureDetector(
                 onTap: onTap,
@@ -32350,7 +32368,7 @@ _pickField(
           child: Column(
             children: [
               // Kopf
-              Padding(
+              if (!embeddedMode) Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
                 child: Row(
                   children: [
@@ -32513,7 +32531,20 @@ _pickField(
             ],
           ),
         );
-      }),
+    }
+
+    if (embed != null) {
+      embed(genBody);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.sol.scaffold,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetCtx) =>
+          StatefulBuilder(builder: (ctx, setG) => genBody(sheetCtx, ctx, setG)),
     );
   }
 
