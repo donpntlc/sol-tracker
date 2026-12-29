@@ -1665,6 +1665,7 @@ class _MainScreenState extends State<MainScreen> {
     final out = <String>[];
     for (final g in mealGroupOrder) {
       if (threeMeals && g == "Evening Meal") continue;
+      if (!snacksOn && g == "Snacks") continue;
       if (g == "prepost") {
         out.add("Pre-Workout");
         out.add("Post-Workout");
@@ -1960,6 +1961,95 @@ class _MainScreenState extends State<MainScreen> {
 
   /// 3 Mahlzeiten (Pre, Post, Haupt): Abendessen fällt weg, sein Anteil geht in die Snacks.
   bool threeMeals = false;
+  /// Snacks an/aus (Einstellungen). Aus = Snacks-Anteil wird auf die übrigen Mahlzeiten verteilt.
+  bool snacksOn = true;
+  static const String _kSnacksOnKey = "snacks_on_v1";
+  static const String _kSnacksBackupKey = "snacks_off_backup_v1";
+
+  Future<void> _setSnacksOn(bool v) async {
+    if (v == snacksOn) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!v) {
+      // Sicherung, damit Einschalten die alte Verteilung zurückholt.
+      await prefs.setString(_kSnacksBackupKey, jsonEncode({
+        "m": _mealMacrosStore,
+        "b": mealDayMacroBands,
+      }));
+      final donors = ["Snacks", if (threeMeals) "Evening Meal"];
+      snacksOn = false;
+      final receivers = meals
+          .where((m) => !donors.contains(m) && _mealMacrosStore.containsKey(m))
+          .toList();
+      if (receivers.isNotEmpty) {
+        for (final macro in const ["protein", "carbs", "fat"]) {
+          var give = 0.0;
+          for (final d in donors) {
+            give += _mealMacrosStore[d]?[macro] ?? 0;
+            _mealMacrosStore[d]?[macro] = 0;
+          }
+          final sum = receivers.fold<double>(
+              0, (a, m) => a + (_mealMacrosStore[m]?[macro] ?? 0));
+          for (final m in receivers) {
+            final cur = _mealMacrosStore[m]?[macro] ?? 0;
+            final add = sum > 0 ? give * cur / sum : give / receivers.length;
+            _mealMacrosStore[m]![macro] = cur + add;
+            final band = mealDayMacroBands[m]?[macro];
+            if (band != null && band.length >= 2) {
+              mealDayMacroBands[m]![macro] = [
+                (band[0] + add).clamp(0.0, 100.0),
+                (band[1] + add).clamp(0.0, 100.0),
+              ];
+            }
+          }
+        }
+      }
+    } else {
+      snacksOn = true;
+      final raw = prefs.getString(_kSnacksBackupKey);
+      var restored = false;
+      if (raw != null) {
+        try {
+          final j = jsonDecode(raw) as Map<String, dynamic>;
+          _mealMacrosStore = {
+            for (final e in (j["m"] as Map<String, dynamic>).entries)
+              e.key: {
+                for (final x in (e.value as Map<String, dynamic>).entries)
+                  x.key: (x.value as num).toDouble(),
+              },
+          };
+          mealDayMacroBands = {
+            for (final e in (j["b"] as Map<String, dynamic>).entries)
+              e.key: {
+                for (final x in (e.value as Map<String, dynamic>).entries)
+                  x.key: [for (final n in (x.value as List)) (n as num).toDouble()],
+              },
+          };
+          restored = true;
+        } catch (_) {}
+      }
+      if (!restored) {
+        // Keine Sicherung: Snacks mit Standardanteil, Rest proportional kürzen.
+        const def = {"protein": 10.0, "carbs": 10.0, "fat": 20.0};
+        final others = _mealMacrosStore.keys.where((k) => k != "Snacks").toList();
+        for (final macro in const ["protein", "carbs", "fat"]) {
+          final sum = others.fold<double>(0, (a, m) => a + (_mealMacrosStore[m]?[macro] ?? 0));
+          if (sum > 0) {
+            for (final m in others) {
+              _mealMacrosStore[m]![macro] =
+                  (_mealMacrosStore[m]![macro] ?? 0) * (100 - def[macro]!) / sum;
+            }
+          }
+          _mealMacrosStore.putIfAbsent("Snacks", () => {})[macro] = def[macro]!;
+        }
+        mealDayMacroBands.clear();
+        _fillMissingMealDayMacroBandEntries();
+      }
+      await prefs.remove(_kSnacksBackupKey);
+    }
+    await prefs.setBool(_kSnacksOnKey, snacksOn);
+    if (mounted) setState(() => _updateMealTotals());
+    _saveAppState();
+  }
 
   // ───────────── Essenszeiten / Erinnerungen ─────────────
   static const String _kMealTimesKey = "meal_times_v1";
@@ -9365,6 +9455,7 @@ class _MainScreenState extends State<MainScreen> {
     final savedLastDeviationWarning = prefs.getString(_kLastDeviationWarningKey);
     final savedMealGroupOrder = prefs.getString(_kMealGroupOrderKey);
     threeMeals = prefs.getBool(_kThreeMealsKey) ?? false;
+    snacksOn = prefs.getBool(_kSnacksOnKey) ?? true;
     extraWorkouts = (prefs.getInt(_kExtraWorkoutsKey) ?? 0).clamp(0, 2);
     try {
       final rawMt = prefs.getString(_kMealTimesKey);
@@ -10337,6 +10428,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "snacks_toggle_title": "Snacks",
+      "snacks_toggle_sub": "Aus = Snack-Anteil wird automatisch auf die Mahlzeiten verteilt",
       "tpl_build_own_back": "Aktiv – nochmal tippen für Mahlzeiten",
       "gen2_more_title": "Weitere (optional)",
       "gen2_more_add": "Weiteres Lebensmittel oder Rezept",
@@ -11873,6 +11966,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "snacks_toggle_title": "Snacks",
+      "snacks_toggle_sub": "Off = snack share is spread across your meals automatically",
       "tpl_build_own_back": "Active – tap again for meals",
       "gen2_more_title": "More (optional)",
       "gen2_more_add": "Add another food or recipe",
@@ -27503,6 +27598,27 @@ _pickField(
         mainAxisSize: MainAxisSize.min,
         children: [
           mealCountSwitch(),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t("snacks_toggle_title"),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text(t("snacks_toggle_sub"),
+                      style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                ]),
+              ),
+              Switch(
+                value: snacksOn,
+                activeThumbColor: const Color(0xFFC9A24A),
+                onChanged: (v) {
+                  HapticFeedback.selectionClick();
+                  _setSnacksOn(v);
+                },
+              ),
+            ]),
+          ),
           ...() {
             // Empfehlung je Modus: Diät → 3, Aufbau → 4.
             final rec3 = nutritionMode == "Diät";
@@ -27563,7 +27679,7 @@ _pickField(
               ),
             ];
           }(),
-          if (hasSnacks) ...[
+          if (hasSnacks && snacksOn) ...[
             mealOrderTile(
               "Snacks",
               showDrag: false,
