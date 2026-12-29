@@ -3560,6 +3560,8 @@ class _MainScreenState extends State<MainScreen> {
 
   /// „+“-Menü immer an derselben Stelle: unten mittig, knapp über der Leiste.
   Future<String?> _showMealAddMenu({bool withTemplates = true}) {
+    // Vereinfacht: „+“ öffnet direkt die Suche; Mahlzeit/Generator/KI-Foto oben darin.
+    if (_plusOpensSearch) return Future.value("food");
     final items = _mealAddMenuItems(withTemplates: withTemplates);
     return showGeneralDialog<String>(
       context: context,
@@ -3623,6 +3625,8 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   /// Einträge im „+“-Menü einer Mahlzeit: Icon, Titel, kurze Erklärung.
+  static const bool _plusOpensSearch = true;
+
   List<PopupMenuEntry<String>> _mealAddMenuItems({bool withTemplates = true}) {
     const gold = Color(0xFFC9A24A);
     PopupMenuItem<String> item(String v, IconData ic, String title, String sub) =>
@@ -5766,6 +5770,71 @@ class _MainScreenState extends State<MainScreen> {
                       ],
                     ),
                   ),
+                  // Modus-Leiste: Suche | Mahlzeit | Generator | KI-Foto
+                  if (fillTag == null)
+                    SizedBox(
+                      height: 82,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                        children: [
+                          for (final m in <(String, IconData, String)>[
+                            ("food", Icons.search, t("pick_mode_search")),
+                            if (meal != _kMergedMealCardId)
+                              ("tpl", Icons.restaurant, t("pick_mode_meal")),
+                            ("gen", Icons.auto_awesome_outlined, t("generator")),
+                            ("ai_photo", Icons.photo_camera_outlined, t("pick_mode_ai")),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: m.$1 == "food"
+                                    ? null
+                                    : () {
+                                        Navigator.pop(ctx);
+                                        if (m.$1 == "tpl") {
+                                          unawaited(_openMealTemplatesSheet(meal));
+                                        } else if (m.$1 == "gen") {
+                                          openMealGenerator(meal: meal);
+                                        } else if (m.$1 == "ai_photo") {
+                                          unawaited(_openAiPhotoTrackFlow(meal));
+                                        }
+                                      },
+                                child: Container(
+                                  width: 78,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    color: m.$1 == "food"
+                                        ? gold.withValues(alpha: 0.14)
+                                        : context.sol.card,
+                                    border: Border.all(
+                                        color: m.$1 == "food"
+                                            ? gold
+                                            : Colors.white.withValues(alpha: 0.14)),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(m.$2, size: 22, color: gold),
+                                      const SizedBox(height: 4),
+                                      Text(m.$3,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: m.$1 == "food"
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: m.$1 == "food" ? gold : Colors.white70)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (meal == _kMergedMealCardId ||
                       (meal == _anchoredLastMealIdForKcal() &&
                           (lastMealKcalByDay[selectedDayKey]?.useRemainder ?? false)))
@@ -9846,6 +9915,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "pick_mode_search": "Suche",
+      "pick_mode_meal": "Mahlzeit",
+      "pick_mode_ai": "KI-Foto",
       "flist_items": "Zutaten",
       "flist_recipe": "Rezept",
       "flist_apply": "Übernehmen & anpassen",
@@ -11361,6 +11433,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "pick_mode_search": "Search",
+      "pick_mode_meal": "Meal",
+      "pick_mode_ai": "AI photo",
       "flist_items": "Ingredients",
       "flist_recipe": "Recipe",
       "flist_apply": "Use & adjust",
