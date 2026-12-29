@@ -3733,6 +3733,47 @@ class _MainScreenState extends State<MainScreen> {
       );
 
   /// Inhalt der Mahlzeiten-Auswahl (für Blatt und Tab im Auswahl-Fenster).
+  Widget _genToggleButton(bool active, VoidCallback onTap) {
+    const g = Color(0xFFC9A24A);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: active ? g.withValues(alpha: 0.10) : null,
+          border: Border.all(
+              color: active ? g.withValues(alpha: 0.8) : Colors.white.withValues(alpha: 0.16)),
+        ),
+        child: Row(children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: g.withValues(alpha: active ? 0.22 : 0.12),
+            ),
+            child: const Icon(Icons.tune, color: g, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t("tpl_build_own"),
+                  style: TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w700, color: active ? g : null)),
+              Text(active ? t("tpl_build_own_back") : t("tpl_build_own_sub"),
+                  style: const TextStyle(fontSize: 12, color: Colors.white54)),
+            ]),
+          ),
+          Icon(active ? Icons.close : Icons.chevron_right,
+              color: active ? g : Colors.white38, size: active ? 20 : 24),
+        ]),
+      ),
+    );
+  }
+
   Widget _mealTemplatesContent(String meal, StateSetter setL, BuildContext ctx,
       {VoidCallback? onBuildYourself}) {
           Widget tile(Map<String, dynamic> tpl) {
@@ -3859,38 +3900,7 @@ class _MainScreenState extends State<MainScreen> {
                   if (onBuildYourself != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: onBuildYourself,
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                          ),
-                          child: Row(children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                color: const Color(0xFFC9A24A).withValues(alpha: 0.12),
-                              ),
-                              child: const Icon(Icons.tune, color: Color(0xFFC9A24A), size: 20),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(t("tpl_build_own"),
-                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
-                                Text(t("tpl_build_own_sub"),
-                                    style: const TextStyle(fontSize: 12, color: Colors.white54)),
-                              ]),
-                            ),
-                            const Icon(Icons.chevron_right, color: Colors.white38),
-                          ]),
-                        ),
-                      ),
+                      child: _genToggleButton(false, onBuildYourself),
                     ),
                   if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout") ...[
                     const SizedBox(height: 10),
@@ -6216,11 +6226,17 @@ class _MainScreenState extends State<MainScreen> {
                         ],
                       ),
                     ),
-                  if (pickTab == "gen" && genBody != null)
+                  if (pickTab == "gen" && genBody != null) ...[
+                    if (_genInMealTab)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                        child: _genToggleButton(true, () => setL(() => pickTab = "tpl")),
+                      ),
                     Expanded(
                       child: StatefulBuilder(
                           builder: (c, setG) => genBody!(ctx, c, setG)),
-                    )
+                    ),
+                  ]
                   else if (pickTab == "tpl")
                     Expanded(
                       child: SingleChildScrollView(
@@ -10321,6 +10337,7 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "tpl_build_own_back": "Aktiv – nochmal tippen für Mahlzeiten",
       "gen2_more_title": "Weitere (optional)",
       "gen2_more_add": "Weiteres Lebensmittel oder Rezept",
       "gen2_more_hint": "Erst Makros decken (Schritte 1–3, jeder Schritt freiwillig), dann nach Lust auffüllen. Mit dem Lesezeichen unten als eigene Mahlzeit speichern.",
@@ -11856,6 +11873,7 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "tpl_build_own_back": "Active – tap again for meals",
       "gen2_more_title": "More (optional)",
       "gen2_more_add": "Add another food or recipe",
       "gen2_more_hint": "Cover macros first (steps 1–3, each optional), then fill up as you like. Save as your own meal with the bookmark below.",
