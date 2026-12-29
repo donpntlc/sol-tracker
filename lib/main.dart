@@ -5791,10 +5791,7 @@ class _MainScreenState extends State<MainScreen> {
                     padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
                     child: Row(
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.pop(ctx),
-                        ),
+                        const SizedBox(width: 44),
                         Expanded(
                           child: Text(
                             fillTag == null
@@ -5807,26 +5804,9 @@ class _MainScreenState extends State<MainScreen> {
                                 color: context.sol.onCard),
                           ),
                         ),
-                        IconButton(
-                          tooltip: t("track_barcode"),
-                          icon: const Icon(Icons.qr_code_scanner),
-                          onPressed: () async {
-                            final fetch = await _barcodeOpenFoodLookup();
-                            if (fetch == null || !ctx.mounted) return;
-                            Food? hit;
-                            if (fetch.barcode.isNotEmpty) {
-                              for (final f in foodDatabase) {
-                                if (_sameBarcode(f.offBarcode, fetch.barcode)) {
-                                  hit = f;
-                                  break;
-                                }
-                              }
-                            }
-                            hit ??= await _showOffPreviewFromOff(fetch);
-                            if (hit == null || !ctx.mounted) return;
-                            final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
-                            if (added && ctx.mounted) Navigator.pop(ctx);
-                          },
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: _sheetCloseButton(ctx),
                         ),
                       ],
                     ),
