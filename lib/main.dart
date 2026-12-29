@@ -3806,6 +3806,23 @@ class _MainScreenState extends State<MainScreen> {
                           style: TextStyle(color: context.sol.muted, fontSize: 11.5)),
                     ]),
                   ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: t("tpl_fav"),
+                    icon: Icon(
+                        _tplFavIds.contains(_tplId(tpl)) ? Icons.star : Icons.star_border,
+                        color: _tplFavIds.contains(_tplId(tpl))
+                            ? const Color(0xFFC9A24A)
+                            : context.sol.muted,
+                        size: 20),
+                    onPressed: () {
+                      if (!_toggleTplFav(tpl)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(t("tpl_fav_max"))));
+                      }
+                      setL(() {});
+                    },
+                  ),
                   if (!isSol)
                     IconButton(
                       visualDensity: VisualDensity.compact,
@@ -3841,8 +3858,17 @@ class _MainScreenState extends State<MainScreen> {
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
                   ],
                   Builder(builder: (_) {
-                    final fitting = sol.where((x) => _tplFits(x, meal)).toList();
-                    final other = sol.where((x) => !_tplFits(x, meal)).toList();
+                    final all = [...userMealTemplates, ...sol];
+                    final favs = all.where((x) => _tplFavIds.contains(_tplId(x))).toList();
+                    final rest = sol.where((x) => !_tplFavIds.contains(_tplId(x)));
+                    int byUse(Map<String, dynamic> a, Map<String, dynamic> b) =>
+                        (_tplUsage[_tplId(b)] ?? 0).compareTo(_tplUsage[_tplId(a)] ?? 0);
+                    final fitting = rest.where((x) => _tplFits(x, meal)).toList()..sort(byUse);
+                    final other = rest.where((x) => !_tplFits(x, meal)).toList()..sort(byUse);
+                    final mine = userMealTemplates
+                        .where((x) => !_tplFavIds.contains(_tplId(x)))
+                        .toList()
+                      ..sort(byUse);
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -3866,10 +3892,11 @@ class _MainScreenState extends State<MainScreen> {
                         if (userMealTemplates.isEmpty)
                           Text(t("meal_tpl_none"),
                               style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
-                        for (var i = 0; i < userMealTemplates.length; i++) ...[
+                        for (var i = 0; i < mine.length; i++) ...[
                           if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
-                          tile(userMealTemplates[i]),
+                          tile(mine[i]),
                         ],
+                        if (favs.isNotEmpty) group(t("tpl_fav_group"), favs),
                         if (fitting.isNotEmpty)
                           group(tFmt("meal_tpl_fit", {"m": _displayMealName(meal)}), fitting),
                         if (other.isNotEmpty) group(t("meal_tpl_more"), other),
@@ -3881,6 +3908,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   Future<void> _openMealTemplatesSheet(String meal) async {
+    await _loadTplPrefs();
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -3966,6 +3994,23 @@ class _MainScreenState extends State<MainScreen> {
                           style: TextStyle(color: context.sol.muted, fontSize: 11.5)),
                     ]),
                   ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: t("tpl_fav"),
+                    icon: Icon(
+                        _tplFavIds.contains(_tplId(tpl)) ? Icons.star : Icons.star_border,
+                        color: _tplFavIds.contains(_tplId(tpl))
+                            ? const Color(0xFFC9A24A)
+                            : context.sol.muted,
+                        size: 20),
+                    onPressed: () {
+                      if (!_toggleTplFav(tpl)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(t("tpl_fav_max"))));
+                      }
+                      setL(() {});
+                    },
+                  ),
                   if (!isSol)
                     IconButton(
                       visualDensity: VisualDensity.compact,
@@ -4018,8 +4063,17 @@ class _MainScreenState extends State<MainScreen> {
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
                   ],
                   Builder(builder: (_) {
-                    final fitting = sol.where((x) => _tplFits(x, meal)).toList();
-                    final other = sol.where((x) => !_tplFits(x, meal)).toList();
+                    final all = [...userMealTemplates, ...sol];
+                    final favs = all.where((x) => _tplFavIds.contains(_tplId(x))).toList();
+                    final rest = sol.where((x) => !_tplFavIds.contains(_tplId(x)));
+                    int byUse(Map<String, dynamic> a, Map<String, dynamic> b) =>
+                        (_tplUsage[_tplId(b)] ?? 0).compareTo(_tplUsage[_tplId(a)] ?? 0);
+                    final fitting = rest.where((x) => _tplFits(x, meal)).toList()..sort(byUse);
+                    final other = rest.where((x) => !_tplFits(x, meal)).toList()..sort(byUse);
+                    final mine = userMealTemplates
+                        .where((x) => !_tplFavIds.contains(_tplId(x)))
+                        .toList()
+                      ..sort(byUse);
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -4043,10 +4097,11 @@ class _MainScreenState extends State<MainScreen> {
                         if (userMealTemplates.isEmpty)
                           Text(t("meal_tpl_none"),
                               style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
-                        for (var i = 0; i < userMealTemplates.length; i++) ...[
+                        for (var i = 0; i < mine.length; i++) ...[
                           if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
-                          tile(userMealTemplates[i]),
+                          tile(mine[i]),
                         ],
+                        if (favs.isNotEmpty) group(t("tpl_fav_group"), favs),
                         if (fitting.isNotEmpty)
                           group(tFmt("meal_tpl_fit", {"m": _displayMealName(meal)}), fitting),
                         if (other.isNotEmpty) group(t("meal_tpl_more"), other),
@@ -4375,7 +4430,53 @@ class _MainScreenState extends State<MainScreen> {
     _saveMealTemplates();
   }
 
+  // ───────────── Mahlzeiten: Nutzung & Favoriten (max. 3) ─────────────
+  static const String _kTplUsageKey = "tpl_usage_v1";
+  static const String _kTplFavKey = "tpl_fav_v1";
+  Map<String, int> _tplUsage = {};
+  List<String> _tplFavIds = [];
+  bool _tplPrefsLoaded = false;
+
+  String _tplId(Map<String, dynamic> tpl) => (tpl["id"] ?? tpl["name"]).toString();
+
+  Future<void> _loadTplPrefs() async {
+    if (_tplPrefsLoaded) return;
+    _tplPrefsLoaded = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      final u = p.getString(_kTplUsageKey);
+      if (u != null) {
+        _tplUsage = Map<String, dynamic>.from(jsonDecode(u) as Map)
+            .map((k, v) => MapEntry(k, (v as num).toInt()));
+      }
+      _tplFavIds = p.getStringList(_kTplFavKey) ?? [];
+    } catch (_) {}
+  }
+
+  Future<void> _saveTplPrefs() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_kTplUsageKey, jsonEncode(_tplUsage));
+      await p.setStringList(_kTplFavKey, _tplFavIds);
+    } catch (_) {}
+  }
+
+  /// false = schon 3 Favoriten.
+  bool _toggleTplFav(Map<String, dynamic> tpl) {
+    final id = _tplId(tpl);
+    if (_tplFavIds.contains(id)) {
+      _tplFavIds.remove(id);
+    } else {
+      if (_tplFavIds.length >= 3) return false;
+      _tplFavIds.add(id);
+    }
+    unawaited(_saveTplPrefs());
+    return true;
+  }
+
   Future<void> _applyMealTemplate(String meal, Map<String, dynamic> tpl) async {
+    _tplUsage[_tplId(tpl)] = (_tplUsage[_tplId(tpl)] ?? 0) + 1;
+    unawaited(_saveTplPrefs());
     final foods = <Food>[];
     for (final n in (tpl["items"] as List)) {
       final f = _foodByName(n.toString());
@@ -5593,6 +5694,7 @@ class _MainScreenState extends State<MainScreen> {
   Future<void> _openFoodPicker(String meal, {String? fillTag}) async {
     _pickerPer100 = true; // beim Öffnen immer pro 100 g
     var pickTab = "food"; // food | tpl (inline unter der Leiste)
+    await _loadTplPrefs();
     var q = "";
     final usage = _foodUsageCounts();
     String norm(String x) => x
@@ -10147,6 +10249,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "tpl_fav": "Favorit",
+      "tpl_fav_max": "Maximal 3 Favoriten – zuerst einen anderen entfernen.",
+      "tpl_fav_group": "Favoriten",
       "meal_tpl_sub2": "Antippen = Zutaten ansehen. Mengen werden passend zu dieser Mahlzeit berechnet.",
       "meal_tpl_new_short": "Neu",
       "meal_tpl_fit": "Passend für {m}",
@@ -11672,6 +11777,9 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "tpl_fav": "Favourite",
+      "tpl_fav_max": "Max. 3 favourites – remove one first.",
+      "tpl_fav_group": "Favourites",
       "meal_tpl_sub2": "Tap to see ingredients. Amounts are fitted to this meal.",
       "meal_tpl_new_short": "New",
       "meal_tpl_fit": "Good for {m}",
