@@ -10321,8 +10321,13 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
-      "tpl_build_own": "Zutaten selbst wählen",
-      "tpl_build_own_sub": "Protein, KH & Fett aussuchen – SOL rechnet die Mengen",
+      "gen2_more_title": "Weitere (optional)",
+      "gen2_more_add": "Weiteres Lebensmittel oder Rezept",
+      "gen2_more_hint": "Erst Makros decken (Schritte 1–3, jeder Schritt freiwillig), dann nach Lust auffüllen. Mit dem Lesezeichen unten als eigene Mahlzeit speichern.",
+      "gen2_save_meal": "Als Mahlzeit speichern",
+      "gen2_saved": "Unter „Meine Mahlzeiten“ gespeichert",
+      "tpl_build_own": "Generator",
+      "tpl_build_own_sub": "Zutaten selbst wählen – SOL rechnet die Mengen",
       "tpl_fav": "Favorit",
       "tpl_fav_max": "Maximal 3 Favoriten – zuerst einen anderen entfernen.",
       "tpl_fav_group": "Favoriten",
@@ -11851,8 +11856,13 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
-      "tpl_build_own": "Pick ingredients yourself",
-      "tpl_build_own_sub": "Choose protein, carbs & fat – SOL calculates amounts",
+      "gen2_more_title": "More (optional)",
+      "gen2_more_add": "Add another food or recipe",
+      "gen2_more_hint": "Cover macros first (steps 1–3, each optional), then fill up as you like. Save as your own meal with the bookmark below.",
+      "gen2_save_meal": "Save as meal",
+      "gen2_saved": "Saved to “My meals”",
+      "tpl_build_own": "Generator",
+      "tpl_build_own_sub": "Pick ingredients yourself – SOL calculates amounts",
       "tpl_fav": "Favourite",
       "tpl_fav_max": "Max. 3 favourites – remove one first.",
       "tpl_fav_group": "Favourites",
@@ -31819,6 +31829,7 @@ _pickField(
     Food? pickP;
     Food? pickC;
     Food? pickF;
+    final extras = <(Food, double)>[]; // weitere Lebensmittel/Rezepte, feste Menge
     double? ovP, ovC, ovF; // eigene feste Mengen
     final showAll = [false, false, false]; // „Alle anzeigen“ je Schritt
 
@@ -32425,6 +32436,91 @@ _pickField(
               moreBtn(2, fs.length, nF),
               ownRow(2),
             ],
+            sectionLabel("4 · ${t("gen2_more_title")}"),
+            for (var i = 0; i < extras.length; i++)
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: gold.withValues(alpha: 0.6)),
+                  color: gold.withValues(alpha: 0.06),
+                ),
+                child: Row(children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: _foodThumbnail(extras[i].$1, size: 36),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(extras[i].$1.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      Text(
+                          "${extras[i].$2.round()} g · ${(extras[i].$1.calories * extras[i].$2 / 100).round()} kcal",
+                          style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                    ]),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 18, color: Colors.white54),
+                    onPressed: () => setG(() => extras.removeAt(i)),
+                  ),
+                ]),
+              ),
+            InkWell(
+              onTap: () async {
+                final f = await _pickFoodBySearch();
+                if (f == null) return;
+                final def = _defaultPortion(f).$2;
+                final gCtrl = TextEditingController(text: def.round().toString());
+                if (!ctx.mounted) return;
+                final g = await showDialog<double?>(
+                  context: ctx,
+                  builder: (d) => AlertDialog(
+                    title: Text(f.name, style: const TextStyle(fontSize: 17)),
+                    content: TextField(
+                      controller: gCtrl,
+                      autofocus: true,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(labelText: t("shop_quantity"), suffixText: "g"),
+                    ),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(d), child: Text(t("cancel"))),
+                      FilledButton(
+                        onPressed: () =>
+                            Navigator.pop(d, double.tryParse(gCtrl.text.replaceAll(",", "."))),
+                        child: Text(t("gen2_own_take")),
+                      ),
+                    ],
+                  ),
+                );
+                if (g == null || g <= 0) return;
+                setG(() => extras.add((f, g)));
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: gold.withValues(alpha: 0.35)),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.add, size: 18, color: gold),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(t("gen2_more_add"),
+                        style: const TextStyle(color: gold, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(t("gen2_more_hint"),
+                style: const TextStyle(fontSize: 11.5, color: Colors.white38, height: 1.35)),
             const SizedBox(height: 70),
           ];
         }
@@ -32435,6 +32531,7 @@ _pickField(
             if (pickP != null && a.gP > 0) (pickP!, a.gP),
             if (pickC != null && a.gC > 0) (pickC!, a.gC),
             if (pickF != null && a.gF > 0) (pickF!, a.gF),
+            ...extras,
           ];
         }
 
@@ -32579,7 +32676,7 @@ _pickField(
                     children: tab == 0 ? combosView() : builderView(),
                   ),
                 ),
-              if (tab == 1 && sel.isNotEmpty && tK >= 40)
+              if (tab == 1 && sel.isNotEmpty)
                 SafeArea(
                   top: false,
                   child: Container(
@@ -32594,6 +32691,46 @@ _pickField(
                           child: macroLine(
                               sum((f) => f.calories), sum((f) => f.protein), sum((f) => f.carbs), sum((f) => f.fat),
                               big: true),
+                        ),
+                        IconButton(
+                          tooltip: t("gen2_save_meal"),
+                          icon: const Icon(Icons.bookmark_add_outlined, color: gold),
+                          onPressed: () async {
+                            final nameCtrl = TextEditingController();
+                            final name = await showDialog<String?>(
+                              context: ctx,
+                              builder: (d) => AlertDialog(
+                                title: Text(t("gen2_save_meal")),
+                                content: TextField(
+                                  controller: nameCtrl,
+                                  autofocus: true,
+                                  textCapitalization: TextCapitalization.sentences,
+                                  decoration: InputDecoration(labelText: t("meal_tpl_name")),
+                                ),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(d), child: Text(t("cancel"))),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(d, nameCtrl.text.trim()),
+                                    child: Text(t("save")),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (name == null || name.isEmpty) return;
+                            setState(() {
+                              userMealTemplates.add({
+                                "id": "u${DateTime.now().millisecondsSinceEpoch}",
+                                "name": name,
+                                "items": [for (final e in sel) e.$1.name],
+                                "grams": [for (final e in sel) e.$2],
+                              });
+                            });
+                            await _saveMealTemplates();
+                            if (ctx.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(t("gen2_saved"))));
+                            }
+                          },
                         ),
                         FilledButton(
                           onPressed: () {
