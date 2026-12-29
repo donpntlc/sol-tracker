@@ -3476,7 +3476,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   /// Mahlzeit → Vorlagen-Tag.
-  String _mealTag(String meal) => switch (meal) {
+  String _mealTag(String meal) => switch (_baseMeal(meal)) {
         "Pre-Workout" => "pre",
         "Post-Workout" => "post",
         "Evening Meal" => "evening",
@@ -3743,51 +3743,102 @@ class _MainScreenState extends State<MainScreen> {
           Widget tile(Map<String, dynamic> tpl) {
             final items = (tpl["items"] as List).map((e) => e.toString()).toList();
             final isSol = tpl["sol"] == true;
-            return Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                      color: context.sol.muted.withValues(alpha: 0.18), width: 0.8),
-                ),
-              ),
-              child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              title: Text(tpl["name"].toString(),
-                  style: TextStyle(color: context.sol.onCard, fontWeight: FontWeight.w600)),
-              subtitle: Text(items.join(" + "),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
-              trailing: isSol
-                  ? null
-                  : IconButton(
-                      icon: Icon(Icons.edit_outlined, color: context.sol.muted, size: 20),
+            final foods = <Food>[
+              for (final n in items)
+                if (_foodByName(n) != null) _foodByName(n)!
+            ];
+            final solved = foods.isEmpty ? <double>[] : _solveMealTemplate(meal, foods);
+            double k = 0, p = 0, c = 0, f = 0;
+            for (var i = 0; i < foods.length && i < solved.length; i++) {
+              k += foods[i].calories * solved[i] / 100;
+              p += foods[i].protein * solved[i] / 100;
+              c += foods[i].carbs * solved[i] / 100;
+              f += foods[i].fat * solved[i] / 100;
+            }
+            void open() {
+              if (foods.isEmpty) return;
+              _showFoodListSheet(
+                title: tpl["name"].toString(),
+                desc: tpl["desc"]?.toString(),
+                items: [for (var i = 0; i < foods.length; i++) (foods[i], solved[i])],
+                actionLabel: t("flist_apply"),
+                onAction: () {
+                  Navigator.pop(ctx);
+                  _applyMealTemplate(meal, tpl);
+                },
+              );
+            }
+
+            return InkWell(
+              onTap: open,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(children: [
+                  // Bilder der Zutaten, leicht überlappend
+                  SizedBox(
+                    width: 64,
+                    height: 44,
+                    child: Stack(children: [
+                      for (var i = 0; i < foods.length && i < 3; i++)
+                        Positioned(
+                          left: i * 10.0,
+                          top: 0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: context.sol.scaffold, width: 1.5),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: _foodThumbnail(foods[i], size: 40),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(tpl["name"].toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: context.sol.onCard,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5)),
+                      const SizedBox(height: 2),
+                      Text("${k.round()} kcal · P ${p.round()} · K ${c.round()} · F ${f.round()}",
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFFC9A24A), fontWeight: FontWeight.w600)),
+                      Text("${foods.length} ${t("tpl_items_count")}",
+                          style: TextStyle(color: context.sol.muted, fontSize: 11.5)),
+                    ]),
+                  ),
+                  if (!isSol)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.edit_outlined, color: context.sol.muted, size: 19),
                       onPressed: () async {
                         await _editMealTemplate(tpl);
                         setL(() {});
                       },
                     ),
-              onTap: () {
-                final foods = <Food>[
-                  for (final n in items)
-                    if (_foodByName(n) != null) _foodByName(n)!
-                ];
-                if (foods.isEmpty) return;
-                final solved = _solveMealTemplate(meal, foods);
-                _showFoodListSheet(
-                  title: tpl["name"].toString(),
-                  desc: tpl["desc"]?.toString(),
-                  items: [for (var i = 0; i < foods.length; i++) (foods[i], solved[i])],
-                  actionLabel: t("flist_apply"),
-                  onAction: () {
-                    Navigator.pop(ctx);
-                    _applyMealTemplate(meal, tpl);
-                  },
-                );
-              },
-            ),
+                  const Icon(Icons.chevron_right, color: Colors.white38),
+                ]),
+              ),
             );
           }
+
+          Widget group(String label, List<Map<String, dynamic>> l) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _dlgGroup(label),
+                  for (var i = 0; i < l.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                    tile(l[i]),
+                  ],
+                ],
+              );
 
           final sol = _solMealTemplates;
           return Padding(
@@ -3808,38 +3859,48 @@ class _MainScreenState extends State<MainScreen> {
                     _sheetCloseButton(ctx),
                   ]),
                   const SizedBox(height: 4),
-                  Text(t("meal_tpl_sub"),
+                  Text(t("meal_tpl_sub2"),
                       style: TextStyle(fontSize: 12.5, color: context.sol.muted, height: 1.35)),
                   if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout") ...[
                     const SizedBox(height: 10),
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
                   ],
-                  const SizedBox(height: 14),
-                  Text(t("meal_tpl_mine"),
-                      style: const TextStyle(
-                          color: Color(0xFFC9A24A), fontWeight: FontWeight.w700, fontSize: 12.5)),
-                  if (userMealTemplates.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(t("meal_tpl_none"),
-                          style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
-                    ),
-                  for (final tpl in userMealTemplates) tile(tpl),
-                  const SizedBox(height: 4),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.add),
-                    label: Text(t("meal_tpl_new")),
-                    onPressed: () async {
-                      await _editMealTemplate(null);
-                      setL(() {});
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  if (sol.isNotEmpty)
-                    Text(t("meal_tpl_sol"),
-                        style: const TextStyle(
-                            color: Color(0xFFC9A24A), fontWeight: FontWeight.w700, fontSize: 12.5)),
-                  for (final tpl in sol) tile(tpl),
+                  Builder(builder: (_) {
+                    final fitting = sol.where((x) => _tplFits(x, meal)).toList();
+                    final other = sol.where((x) => !_tplFits(x, meal)).toList();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(children: [
+                            Expanded(child: _dlgGroup(t("meal_tpl_mine"))),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFC9A24A),
+                                  visualDensity: VisualDensity.compact),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(t("meal_tpl_new_short")),
+                              onPressed: () async {
+                                await _editMealTemplate(null);
+                                setL(() {});
+                              },
+                            ),
+                          ]),
+                        ),
+                        if (userMealTemplates.isEmpty)
+                          Text(t("meal_tpl_none"),
+                              style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
+                        for (var i = 0; i < userMealTemplates.length; i++) ...[
+                          if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                          tile(userMealTemplates[i]),
+                        ],
+                        if (fitting.isNotEmpty)
+                          group(tFmt("meal_tpl_fit", {"m": _displayMealName(meal)}), fitting),
+                        if (other.isNotEmpty) group(t("meal_tpl_more"), other),
+                      ],
+                    );
+                  }),
                 ],
               ),
             ),
@@ -9940,6 +10001,11 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "meal_tpl_sub2": "Antippen = Zutaten ansehen. Mengen werden passend zu dieser Mahlzeit berechnet.",
+      "meal_tpl_new_short": "Neu",
+      "meal_tpl_fit": "Passend für {m}",
+      "meal_tpl_more": "Weitere SOL-Mahlzeiten",
+      "tpl_items_count": "Zutaten",
       "pick_mode_search": "Suche",
       "pick_mode_meal": "Mahlzeit",
       "pick_mode_ai": "KI-Foto",
@@ -11460,6 +11526,11 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "meal_tpl_sub2": "Tap to see ingredients. Amounts are fitted to this meal.",
+      "meal_tpl_new_short": "New",
+      "meal_tpl_fit": "Good for {m}",
+      "meal_tpl_more": "More SOL meals",
+      "tpl_items_count": "ingredients",
       "pick_mode_search": "Search",
       "pick_mode_meal": "Meal",
       "pick_mode_ai": "AI photo",
