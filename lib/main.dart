@@ -26195,6 +26195,28 @@ _pickField(
         color: gold.withValues(alpha: 0.06),
       ),
       child: Row(children: [
+        SizedBox(
+          width: 60,
+          height: 44,
+          child: Stack(children: [
+            for (final (i, fd) in [shake, oats].indexed)
+              Positioned(
+                left: i * 14.0,
+                top: 0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: context.sol.scaffold, width: 1.5),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: _foodThumbnail(fd, size: 40),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
