@@ -3626,6 +3626,8 @@ class _MainScreenState extends State<MainScreen> {
 
   /// Einträge im „+“-Menü einer Mahlzeit: Icon, Titel, kurze Erklärung.
   static const bool _plusOpensSearch = true;
+  /// Test: Mahlzeit öffnet sich im Auswahl-Fenster unter der Leiste (false = altes Verhalten).
+  static const bool _pickerInlineTabs = true;
 
   List<PopupMenuEntry<String>> _mealAddMenuItems({bool withTemplates = true}) {
     const gold = Color(0xFFC9A24A);
@@ -3727,6 +3729,156 @@ class _MainScreenState extends State<MainScreen> {
           child: const Icon(Icons.close, size: 17, color: Colors.white70),
         ),
       );
+
+  /// Inhalt der Mahlzeiten-Auswahl (für Blatt und Tab im Auswahl-Fenster).
+  Widget _mealTemplatesContent(String meal, StateSetter setL, BuildContext ctx) {
+          Widget tile(Map<String, dynamic> tpl) {
+            final items = (tpl["items"] as List).map((e) => e.toString()).toList();
+            final isSol = tpl["sol"] == true;
+            final foods = <Food>[
+              for (final n in items)
+                if (_foodByName(n) != null) _foodByName(n)!
+            ];
+            final solved = foods.isEmpty ? <double>[] : _solveMealTemplate(meal, foods);
+            double k = 0, p = 0, c = 0, f = 0;
+            for (var i = 0; i < foods.length && i < solved.length; i++) {
+              k += foods[i].calories * solved[i] / 100;
+              p += foods[i].protein * solved[i] / 100;
+              c += foods[i].carbs * solved[i] / 100;
+              f += foods[i].fat * solved[i] / 100;
+            }
+            void open() {
+              if (foods.isEmpty) return;
+              _showFoodListSheet(
+                title: tpl["name"].toString(),
+                desc: tpl["desc"]?.toString(),
+                items: [for (var i = 0; i < foods.length; i++) (foods[i], solved[i])],
+                actionLabel: t("flist_apply"),
+                onAction: () {
+                  Navigator.pop(ctx);
+                  _applyMealTemplate(meal, tpl);
+                },
+              );
+            }
+
+            return InkWell(
+              onTap: open,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(children: [
+                  // Bilder der Zutaten, leicht überlappend
+                  SizedBox(
+                    width: 64,
+                    height: 44,
+                    child: Stack(children: [
+                      for (var i = 0; i < foods.length && i < 3; i++)
+                        Positioned(
+                          left: i * 10.0,
+                          top: 0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(color: context.sol.scaffold, width: 1.5),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: _foodThumbnail(foods[i], size: 40),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(tpl["name"].toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: context.sol.onCard,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5)),
+                      const SizedBox(height: 2),
+                      Text("${k.round()} kcal · P ${p.round()} · K ${c.round()} · F ${f.round()}",
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFFC9A24A), fontWeight: FontWeight.w600)),
+                      Text("${foods.length} ${t("tpl_items_count")}",
+                          style: TextStyle(color: context.sol.muted, fontSize: 11.5)),
+                    ]),
+                  ),
+                  if (!isSol)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.edit_outlined, color: context.sol.muted, size: 19),
+                      onPressed: () async {
+                        await _editMealTemplate(tpl);
+                        setL(() {});
+                      },
+                    ),
+                  const Icon(Icons.chevron_right, color: Colors.white38),
+                ]),
+              ),
+            );
+          }
+
+          Widget group(String label, List<Map<String, dynamic>> l) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _dlgGroup(label),
+                  for (var i = 0; i < l.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                    tile(l[i]),
+                  ],
+                ],
+              );
+
+          final sol = _solMealTemplates;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+                  if (_baseMeal(meal) == "Pre-Workout" || _baseMeal(meal) == "Post-Workout") ...[
+                    const SizedBox(height: 10),
+                    _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
+                  ],
+                  Builder(builder: (_) {
+                    final fitting = sol.where((x) => _tplFits(x, meal)).toList();
+                    final other = sol.where((x) => !_tplFits(x, meal)).toList();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(children: [
+                            Expanded(child: _dlgGroup(t("meal_tpl_mine"))),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFC9A24A),
+                                  visualDensity: VisualDensity.compact),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(t("meal_tpl_new_short")),
+                              onPressed: () async {
+                                await _editMealTemplate(null);
+                                setL(() {});
+                              },
+                            ),
+                          ]),
+                        ),
+                        if (userMealTemplates.isEmpty)
+                          Text(t("meal_tpl_none"),
+                              style: TextStyle(color: context.sol.muted, fontSize: 12.5)),
+                        for (var i = 0; i < userMealTemplates.length; i++) ...[
+                          if (i > 0) const Divider(height: 1, color: Color(0x1FFFFFFF)),
+                          tile(userMealTemplates[i]),
+                        ],
+                        if (fitting.isNotEmpty)
+                          group(tFmt("meal_tpl_fit", {"m": _displayMealName(meal)}), fitting),
+                        if (other.isNotEmpty) group(t("meal_tpl_more"), other),
+                      ],
+                    );
+                  }),
+            ],
+          );
+  }
 
   Future<void> _openMealTemplatesSheet(String meal) async {
     if (!mounted) return;
@@ -5440,6 +5592,7 @@ class _MainScreenState extends State<MainScreen> {
 
   Future<void> _openFoodPicker(String meal, {String? fillTag}) async {
     _pickerPer100 = true; // beim Öffnen immer pro 100 g
+    var pickTab = "food"; // food | tpl (inline unter der Leiste)
     var q = "";
     final usage = _foodUsageCounts();
     String norm(String x) => x
@@ -5835,7 +5988,7 @@ class _MainScreenState extends State<MainScreen> {
                                     ? (m.$1 == "ai_photo"
                                         ? () => ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(content: Text(t("pick_mode_ai_soon"))))
-                                        : null)
+                                        : () => setL(() => pickTab = "food"))
                                     : m.$1 == "scan"
                                     ? () async {
                                         final fetch = await _barcodeOpenFoodLookup();
@@ -5854,6 +6007,10 @@ class _MainScreenState extends State<MainScreen> {
                                         final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
                                         if (added && ctx.mounted) Navigator.pop(ctx);
                                       }
+                                    : (_pickerInlineTabs && m.$1 == "tpl")
+                                    ? () => setL(() => pickTab = pickTab == "tpl" ? "food" : "tpl")
+                                    : (_pickerInlineTabs && m.$1 == "gen")
+                                    ? () => openMealGenerator(meal: meal)
                                     : () {
                                         Navigator.pop(ctx);
                                         if (m.$1 == "tpl") {
@@ -5870,11 +6027,11 @@ class _MainScreenState extends State<MainScreen> {
                                   width: 78,
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(12),
-                                    color: m.$1 == "food"
+                                    color: m.$1 == pickTab
                                         ? gold.withValues(alpha: 0.14)
                                         : context.sol.card,
                                     border: Border.all(
-                                        color: m.$1 == "food"
+                                        color: m.$1 == pickTab
                                             ? gold
                                             : Colors.white.withValues(alpha: 0.14)),
                                   ),
@@ -5888,10 +6045,10 @@ class _MainScreenState extends State<MainScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                               fontSize: 11.5,
-                                              fontWeight: m.$1 == "food"
+                                              fontWeight: m.$1 == pickTab
                                                   ? FontWeight.w800
                                                   : FontWeight.w600,
-                                              color: m.$1 == "food" ? gold : Colors.white70)),
+                                              color: m.$1 == pickTab ? gold : Colors.white70)),
                                     ],
                                   ),
                                 ),
@@ -5901,6 +6058,14 @@ class _MainScreenState extends State<MainScreen> {
                         ],
                       ),
                     ),
+                  if (pickTab == "tpl")
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        child: _mealTemplatesContent(meal, setL, ctx),
+                      ),
+                    )
+                  else ...[
                   if (meal == _kMergedMealCardId ||
                       (meal == _anchoredLastMealIdForKcal() &&
                           (lastMealKcalByDay[selectedDayKey]?.useRemainder ?? false)))
@@ -6062,6 +6227,7 @@ class _MainScreenState extends State<MainScreen> {
                             itemBuilder: (_, i) => rows[i],
                           ),
                   ),
+                  ],
                 ],
               ),
             ),
