@@ -5836,6 +5836,9 @@ class _MainScreenState extends State<MainScreen> {
     Widget Function(BuildContext, BuildContext, StateSetter)? genBody;
     await _loadTplPrefs();
     var q = "";
+    List<_OffFetchResult>? offRes; // Online-Treffer (Open Food Facts)
+    var offQ = "";
+    var offLoading = false;
     final usage = _foodUsageCounts();
     String norm(String x) => x
         .toLowerCase()
@@ -6497,15 +6500,146 @@ class _MainScreenState extends State<MainScreen> {
                       ),
                     ),
                   Expanded(
-                    child: rows.isEmpty
-                        ? Center(
-                            child: Text(t("track_search_none"),
-                                style: TextStyle(color: muted)))
-                        : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 24),
-                            itemCount: rows.length,
-                            itemBuilder: (_, i) => rows[i],
-                          ),
+                    child: Builder(builder: (_) {
+                      final qq = q.trim();
+                      final online = <Widget>[];
+                      if (_pickerType == "food" && qq.length >= 3) {
+                        Future<void> runOnline() async {
+                          setL(() {
+                            offLoading = true;
+                            offQ = qq;
+                          });
+                          final r = await _offSearch(qq);
+                          if (!ctx.mounted) return;
+                          setL(() {
+                            offLoading = false;
+                            offRes = r;
+                          });
+                        }
+                        online.add(Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                          child: Row(children: [
+                            Text(t("off_search_group"),
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    letterSpacing: 1.1,
+                                    fontWeight: FontWeight.w700,
+                                    color: gold)),
+                            const SizedBox(width: 8),
+                            Expanded(child: Divider(color: gold.withValues(alpha: 0.3), height: 1)),
+                          ]),
+                        ));
+                        if (offLoading) {
+                          online.add(const Padding(
+                            padding: EdgeInsets.all(18),
+                            child: Center(
+                                child: SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: gold))),
+                          ));
+                        } else if (offRes == null || offQ != qq) {
+                          online.add(Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: gold,
+                                side: BorderSide(color: gold.withValues(alpha: 0.5)),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              icon: const Icon(Icons.travel_explore, size: 18),
+                              label: Text(tFmt("off_search_btn", {"q": qq})),
+                              onPressed: runOnline,
+                            ),
+                          ));
+                        } else if (offRes!.isEmpty) {
+                          online.add(Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(t("off_search_none"),
+                                textAlign: TextAlign.center, style: TextStyle(color: muted)),
+                          ));
+                        } else {
+                          for (var i = 0; i < offRes!.length; i++) {
+                            final r = offRes![i];
+                            final kcal = (r.protein * 4.1 + r.carbs * 4.1 + r.fat * 9.3).round();
+                            if (i > 0) {
+                              online.add(Divider(
+                                  height: 1, indent: 16, endIndent: 16,
+                                  color: Colors.white.withValues(alpha: 0.08)));
+                            }
+                            online.add(InkWell(
+                              onTap: () async {
+                                Food? hit;
+                                if (r.barcode.isNotEmpty) {
+                                  for (final f in foodDatabase) {
+                                    if (_sameBarcode(f.offBarcode, r.barcode)) {
+                                      hit = f;
+                                      break;
+                                    }
+                                  }
+                                }
+                                hit ??= await _showOffPreviewFromOff(r);
+                                if (hit == null || !ctx.mounted) return;
+                                final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
+                                if (added && ctx.mounted) Navigator.pop(ctx);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                                child: Row(children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(9),
+                                      color: Colors.white.withValues(alpha: 0.05),
+                                    ),
+                                    child: const Icon(Icons.public, size: 18, color: Colors.white38),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(r.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 14, fontWeight: FontWeight.w600)),
+                                          if (r.brand.isNotEmpty)
+                                            Text(r.brand,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(fontSize: 11.5, color: Colors.white54)),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                              "$kcal kcal · P ${r.protein.round()} · K ${r.carbs.round()} · F ${r.fat.round()}  /100 g",
+                                              style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                        ]),
+                                  ),
+                                  const Icon(Icons.add_circle_outline, color: gold, size: 22),
+                                ]),
+                              ),
+                            ));
+                          }
+                          online.add(Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                            child: Text(t("off_search_hint"),
+                                style: const TextStyle(fontSize: 11, color: Colors.white38)),
+                          ));
+                        }
+                      }
+                      final all = [...rows, ...online];
+                      if (all.isEmpty) {
+                        return Center(
+                            child: Text(t("track_search_none"), style: TextStyle(color: muted)));
+                      }
+                      return ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        itemCount: all.length,
+                        itemBuilder: (_, i) => all[i],
+                      );
+                    }),
                   ),
                   ],
                 ],
@@ -10428,6 +10562,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "off_search_group": "ONLINE · OPEN FOOD FACTS",
+      "off_search_btn": "Online suchen: „{q}“",
+      "off_search_none": "Online nichts gefunden – oder keine Verbindung.",
+      "off_search_hint": "Werte von Nutzern gepflegt – beim Übernehmen kurz prüfen.",
       "snacks_toggle_title": "Snacks",
       "snacks_toggle_sub": "Aus = Snack-Anteil wird automatisch auf die Mahlzeiten verteilt",
       "tpl_build_own_back": "Aktiv – nochmal tippen für Mahlzeiten",
@@ -11966,6 +12104,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "off_search_group": "ONLINE · OPEN FOOD FACTS",
+      "off_search_btn": "Search online: “{q}”",
+      "off_search_none": "Nothing found online – or no connection.",
+      "off_search_hint": "User-maintained values – check briefly when adding.",
       "snacks_toggle_title": "Snacks",
       "snacks_toggle_sub": "Off = snack share is spread across your meals automatically",
       "tpl_build_own_back": "Active – tap again for meals",
@@ -21964,6 +22106,59 @@ _pickField(
       );
       return emptyFor(cleaned);
     }
+  }
+
+  /// Textsuche in Open Food Facts (Markenprodukte), nur Einträge mit Makros.
+  Future<List<_OffFetchResult>> _offSearch(String q) async {
+    const fields = "code,product_name,product_name_de,brands,nutriments";
+    final enc = Uri.encodeQueryComponent(q);
+    final urls = [
+      "https://world.openfoodfacts.org/cgi/search.pl?search_terms=$enc&search_simple=1&action=process&json=1&page_size=40&sort_by=unique_scans_n&lc=de&fields=$fields",
+      "https://search.openfoodfacts.org/search?q=$enc&page_size=40&langs=de&fields=$fields",
+    ];
+    for (final u in urls) {
+      try {
+        final res = await http.get(Uri.parse(u)).timeout(const Duration(seconds: 12));
+        if (res.statusCode != 200) continue;
+        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        final list = (data["products"] ?? data["hits"]) as List? ?? const [];
+        final out = <_OffFetchResult>[];
+        final seen = <String>{};
+        for (final raw in list) {
+          if (raw is! Map) continue;
+          final p = raw.cast<String, dynamic>();
+          final n = (p["nutriments"] as Map?)?.cast<String, dynamic>() ?? const {};
+          double g(String k) {
+            final v = n[k];
+            if (v is num) return v.toDouble();
+            if (v is String) return double.tryParse(v.replaceAll(",", ".")) ?? 0;
+            return 0;
+          }
+          final pr = g("proteins_100g"), c = g("carbohydrates_100g"), f = g("fat_100g");
+          if (pr + c + f <= 0.5 || pr + c + f > 101) continue;
+          var name = ((p["product_name_de"] ?? "").toString().trim());
+          if (name.isEmpty) name = (p["product_name"] ?? "").toString().trim();
+          if (name.isEmpty) continue;
+          final b = p["brands"];
+          final brand = (b is List ? b.join(",") : (b ?? "").toString()).split(",").first.trim();
+          final key = "${name.toLowerCase()}|${brand.toLowerCase()}|${pr.round()}|${c.round()}|${f.round()}";
+          if (!seen.add(key)) continue;
+          out.add(_OffFetchResult(
+            barcode: (p["code"] ?? "").toString(),
+            brand: brand,
+            name: name,
+            protein: pr,
+            carbs: c <= 0 && pr + f > 0 ? 0.1 : c,
+            sugar: g("sugars_100g"),
+            fiber: g("fiber_100g"),
+            fat: f,
+          ));
+          if (out.length >= 25) break;
+        }
+        return out;
+      } catch (_) {}
+    }
+    return const [];
   }
 
   /// Open Food Facts → ggf. vorhandenes Lebensmittel → sonst Vorschau → DB.
