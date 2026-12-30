@@ -5836,6 +5836,7 @@ class _MainScreenState extends State<MainScreen> {
     Widget Function(BuildContext, BuildContext, StateSetter)? genBody;
     await _loadTplPrefs();
     var q = "";
+    await _loadChFoods();
     List<_OffFetchResult>? offRes; // Online-Treffer (Open Food Facts)
     var offQ = "";
     var offLoading = false;
@@ -6503,6 +6504,98 @@ class _MainScreenState extends State<MainScreen> {
                     child: Builder(builder: (_) {
                       final qq = q.trim();
                       final online = <Widget>[];
+                      // Schweizer Nährwertdatenbank (BLV) – lokal mitgeliefert.
+                      final chRows = <Widget>[];
+                      if (_pickerType == "food" && qq.length >= 2 && _chFoods.isNotEmpty) {
+                        final have = {for (final f in foodDatabase) f.name.toLowerCase()};
+                        final w0 = words.isEmpty ? "" : words.first;
+                        final hits = _chFoods
+                            .where((r) =>
+                                words.every(norm("${r[0]} ${r[8]}").contains) &&
+                                !have.contains((r[0] as String).toLowerCase()))
+                            .toList()
+                          ..sort((a, b) {
+                            int sc(List r) {
+                              final n = norm(r[0] as String);
+                              if (n.startsWith(w0)) return 0;
+                              if (n.contains(w0)) return 1;
+                              return 2;
+                            }
+                            final c = sc(a).compareTo(sc(b));
+                            if (c != 0) return c;
+                            return (a[0] as String).length.compareTo((b[0] as String).length);
+                          });
+                        if (hits.isNotEmpty) {
+                          chRows.add(Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                            child: Row(children: [
+                              Text(t("ch_db_group"),
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      letterSpacing: 1.1,
+                                      fontWeight: FontWeight.w700,
+                                      color: gold)),
+                              const SizedBox(width: 8),
+                              Expanded(child: Divider(color: gold.withValues(alpha: 0.3), height: 1)),
+                            ]),
+                          ));
+                          final shown = hits.take(20).toList();
+                          for (var i = 0; i < shown.length; i++) {
+                            final r = shown[i];
+                            final p = (r[1] as num).toDouble(), c = (r[2] as num).toDouble(), f = (r[5] as num).toDouble();
+                            final kcal = (p * 4.1 + c * 4.1 + f * 9.3).round();
+                            if (i > 0) {
+                              chRows.add(Divider(
+                                  height: 1, indent: 16, endIndent: 16,
+                                  color: Colors.white.withValues(alpha: 0.08)));
+                            }
+                            chRows.add(InkWell(
+                              onTap: () async {
+                                final food = _chFoodToFood(r);
+                                setState(() => foodDatabase.add(food));
+                                _saveAppState();
+                                final added = await _openAmountDialog(food, meal, fillTag: fillTag);
+                                if (added && ctx.mounted) Navigator.pop(ctx);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                                child: Row(children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(9),
+                                      color: const Color(0xFFD52B1E).withValues(alpha: 0.12),
+                                    ),
+                                    child: const Icon(Icons.add, size: 18, color: Color(0xFFE57373)),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(r[0] as String,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                              "$kcal kcal · P ${p.round()} · K ${c.round()} · F ${f.round()}  /100 ${r[9] == 1 ? "ml" : "g"}",
+                                              style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                        ]),
+                                  ),
+                                  const Icon(Icons.add_circle_outline, color: gold, size: 22),
+                                ]),
+                              ),
+                            ));
+                          }
+                          chRows.add(Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                            child: Text(t("ch_db_source"),
+                                style: const TextStyle(fontSize: 10.5, color: Colors.white38)),
+                          ));
+                        }
+                      }
                       if (_pickerType == "food" && qq.length >= 3) {
                         Future<void> runOnline() async {
                           setL(() {
@@ -6629,7 +6722,7 @@ class _MainScreenState extends State<MainScreen> {
                           ));
                         }
                       }
-                      final all = [...rows, ...online];
+                      final all = [...rows, ...chRows, ...online];
                       if (all.isEmpty) {
                         return Center(
                             child: Text(t("track_search_none"), style: TextStyle(color: muted)));
@@ -10562,6 +10655,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "ch_db_group": "SCHWEIZER NÄHRWERTDATENBANK",
+      "ch_db_source": "Quelle: Schweizer Nährwertdatenbank V 7.1, BLV – naehrwertdaten.ch",
       "off_search_group": "ONLINE · OPEN FOOD FACTS",
       "off_search_btn": "Online suchen: „{q}“",
       "off_search_none": "Online nichts gefunden – oder keine Verbindung.",
@@ -12104,6 +12199,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "ch_db_group": "SWISS FOOD COMPOSITION DATABASE",
+      "ch_db_source": "Source: Swiss Food Composition Database V 7.1, FSVO – naehrwertdaten.ch",
       "off_search_group": "ONLINE · OPEN FOOD FACTS",
       "off_search_btn": "Search online: “{q}”",
       "off_search_none": "Nothing found online – or no connection.",
@@ -22106,6 +22203,42 @@ _pickField(
       );
       return emptyFor(cleaned);
     }
+  }
+
+  /// Schweizer Nährwertdatenbank V 7.1 (BLV), als Asset mitgeliefert.
+  /// Zeile: [name, p, c, zucker, ballast, f, portionLabel, portionG, synonyme, getränk]
+  static List<List<dynamic>> _chFoods = const [];
+  Future<void> _loadChFoods() async {
+    if (_chFoods.isNotEmpty) return;
+    try {
+      final raw = await rootBundle.loadString("assets/data/ch_foods.json");
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      _chFoods = [for (final r in (j["rows"] as List)) (r as List)];
+    } catch (_) {}
+  }
+
+  Food _chFoodToFood(List<dynamic> r) {
+    double d(int i) => (r[i] as num).toDouble();
+    final p = d(1), c = d(2), z = d(3), b = d(4), f = d(5);
+    final kp = p * 4.1, kc = c * 4.1, kf = f * 9.3;
+    final cat = kp >= kc && kp >= kf ? "Protein" : (kf >= kc ? "Fett" : "Carbs");
+    final pg = (r[7] as num).toDouble();
+    final pl = (r[6] as String);
+    return Food(
+      name: r[0] as String,
+      protein: p,
+      carbs: c,
+      sugar: z,
+      fiber: b,
+      fat: f,
+      category: cat,
+      type: "",
+      isDefault: false,
+      carbKind: cat == "Carbs" ? (c > 0 && z > c / 2 ? "einfach" : "komplex") : null,
+      brand: "Schweizer Nährwertdatenbank (BLV)",
+      basePortionGrams: pg > 0 ? pg : null,
+      portionHint: pg > 0 ? "$pl ≈ ${pg.round()} g" : null,
+    );
   }
 
   /// Textsuche in Open Food Facts (Markenprodukte), nur Einträge mit Makros.
