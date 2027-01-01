@@ -3631,6 +3631,13 @@ class _MainScreenState extends State<MainScreen> {
         for (var m = 0; m < 3; m++) {
           target[m] -= macroOf(foods[i], m) * grams[i] / 100.0;
         }
+      } else if (foods[i].calories < 60) {
+        // Gemüse & Co.: feste, realistische Portion statt Makro-Füller (sonst 1 kg Spinat).
+        final d = _defaultPortion(foods[i]).$2;
+        grams[i] = ((d > 0 ? d : 150.0).clamp(80.0, 250.0) / 10).round() * 10.0;
+        for (var m = 0; m < 3; m++) {
+          target[m] -= macroOf(foods[i], m) * grams[i] / 100.0;
+        }
       } else {
         free.add(i);
       }
@@ -3656,7 +3663,8 @@ class _MainScreenState extends State<MainScreen> {
           num += w[m] * a * resid;
           den += w[m] * a * a;
         }
-        x[j] = den > 1e-9 ? (num / den).clamp(0.0, 10.0) : 0.0;
+        // Jede gewählte Zutat kommt wirklich rein (mind. 15 g), max. 400 g.
+        x[j] = den > 1e-9 ? (num / den).clamp(0.15, 4.0) : 0.15;
       }
     }
     for (var j = 0; j < free.length; j++) {
