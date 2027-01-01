@@ -6375,131 +6375,6 @@ class _MainScreenState extends State<MainScreen> {
                       onChanged: (v) => setL(() => q = v),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Row(
-                      children: [
-                        dd(_pickerType, [
-                          ("food", t("picker_type_food")),
-                          ("meals", t("picker_type_meals")),
-                          ("recipes", t("picker_type_recipes")),
-                          ("fav", t("picker_type_fav")),
-                          ("recent", t("picker_type_recent")),
-                        ], (v) => _pickerType = v),
-                        const SizedBox(width: 10),
-                        dd(
-                          _pickerCat,
-                          [
-                            for (final c in const ["Alle", "Carbs", "Protein", "Fett", "Ballaststoffe", "Obst", "Gemüse"])
-                              (c, _tCat(c)),
-                          ],
-                          (v) => _pickerCat = v,
-                          enabled: _pickerType == "food",
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (true)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                      child: Row(
-                        children: [
-                          for (final m in const ["Alle", "Diät", "Aufbau"])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: ChoiceChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(_tTypeFilter(m),
-                                    style: const TextStyle(fontSize: 12)),
-                                selected: _pickerMode == m,
-                                onSelected: (_) => setL(() {
-                                  _pickerMode = m;
-                                  // Diät: wenigste kcal pro g Makro oben · Aufbau: meiste Makros.
-                                  if (m == "Diät") _pickerSort = "macroUp";
-                                  if (m == "Aufbau") _pickerSort = "macroDown";
-                                  if (m == "Alle") _pickerSort = "freq";
-                                }),
-                              ),
-                            ),
-                          ChoiceChip(
-                            visualDensity: VisualDensity.compact,
-                            showCheckmark: false,
-                            label: const Icon(Icons.eco_outlined, size: 16, color: Color(0xFF81C784)),
-                            selected: _veganOnly,
-                            onSelected: (v) => setL(() => _veganOnly = v),
-                          ),
-                          const Spacer(),
-                          // 100 g ↔ Portion
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              foregroundColor: gold,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            onPressed: () => setL(() => _pickerPer100 = !_pickerPer100),
-                            child: Text(
-                              _pickerPer100 ? t("picker_per100") : t("picker_per_portion"),
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: t("picker_sort"),
-                            position: PopupMenuPosition.under,
-                            color: context.sol.card,
-                            icon: const Icon(Icons.sort, color: gold),
-                            onSelected: (v) => setL(() {
-                              _pickerSort = v;
-                              _pickerMode = v == "macroUp"
-                                  ? "Diät"
-                                  : (v == "macroDown" ? "Aufbau" : "Alle");
-                            }),
-                            itemBuilder: (_) => [
-                              for (final o in [
-                                ("freq", t("picker_sort_freq")),
-                                ("az", t("picker_sort_az")),
-                                ("kcalUp", t("picker_sort_kcal_up")),
-                                ("kcalDown", t("picker_sort_kcal_down")),
-                                ("macroUp", t("picker_sort_macro_up")),
-                                ("macroDown", t("picker_sort_macro")),
-                              ])
-                                PopupMenuItem(
-                                  value: o.$1,
-                                  child: Text(o.$2,
-                                      style: TextStyle(
-                                          color: _pickerSort == o.$1 ? gold : context.sol.onCard,
-                                          fontWeight: _pickerSort == o.$1
-                                              ? FontWeight.w800
-                                              : FontWeight.w500)),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (true)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                      child: Row(
-                        children: [
-                          for (final fl in const ["all", "sweet", "salty"])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: ChoiceChip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                    fl == "all"
-                                        ? "Süß & salzig"
-                                        : (fl == "sweet"
-                                            ? t("recipe_flavor_sweet")
-                                            : t("recipe_flavor_salty")),
-                                    style: const TextStyle(fontSize: 12)),
-                                selected: _pickerFlavor == fl,
-                                onSelected: (_) => setL(() => _pickerFlavor = fl),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
                   Expanded(
                     child: Builder(builder: (_) {
                       final qq = q.trim();
@@ -6722,11 +6597,144 @@ class _MainScreenState extends State<MainScreen> {
                           ));
                         }
                       }
-                      final all = [...rows, ...chRows, ...online];
-                      if (all.isEmpty) {
-                        return Center(
-                            child: Text(t("track_search_none"), style: TextStyle(color: muted)));
-                      }
+                      final filters = <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Row(
+                      children: [
+                        dd(_pickerType, [
+                          ("food", t("picker_type_food")),
+                          ("meals", t("picker_type_meals")),
+                          ("recipes", t("picker_type_recipes")),
+                          ("fav", t("picker_type_fav")),
+                          ("recent", t("picker_type_recent")),
+                        ], (v) => _pickerType = v),
+                        const SizedBox(width: 10),
+                        dd(
+                          _pickerCat,
+                          [
+                            for (final c in const ["Alle", "Carbs", "Protein", "Fett", "Ballaststoffe", "Obst", "Gemüse"])
+                              (c, _tCat(c)),
+                          ],
+                          (v) => _pickerCat = v,
+                          enabled: _pickerType == "food",
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (true)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                      child: Row(
+                        children: [
+                          for (final m in const ["Alle", "Diät", "Aufbau"])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(_tTypeFilter(m),
+                                    style: const TextStyle(fontSize: 12)),
+                                selected: _pickerMode == m,
+                                onSelected: (_) => setL(() {
+                                  _pickerMode = m;
+                                  // Diät: wenigste kcal pro g Makro oben · Aufbau: meiste Makros.
+                                  if (m == "Diät") _pickerSort = "macroUp";
+                                  if (m == "Aufbau") _pickerSort = "macroDown";
+                                  if (m == "Alle") _pickerSort = "freq";
+                                }),
+                              ),
+                            ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            showCheckmark: false,
+                            label: const Icon(Icons.eco_outlined, size: 16, color: Color(0xFF81C784)),
+                            selected: _veganOnly,
+                            onSelected: (v) => setL(() => _veganOnly = v),
+                          ),
+                          const Spacer(),
+                          // 100 g ↔ Portion
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: gold,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                            ),
+                            onPressed: () => setL(() => _pickerPer100 = !_pickerPer100),
+                            child: Text(
+                              _pickerPer100 ? t("picker_per100") : t("picker_per_portion"),
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: t("picker_sort"),
+                            position: PopupMenuPosition.under,
+                            color: context.sol.card,
+                            icon: const Icon(Icons.sort, color: gold),
+                            onSelected: (v) => setL(() {
+                              _pickerSort = v;
+                              _pickerMode = v == "macroUp"
+                                  ? "Diät"
+                                  : (v == "macroDown" ? "Aufbau" : "Alle");
+                            }),
+                            itemBuilder: (_) => [
+                              for (final o in [
+                                ("freq", t("picker_sort_freq")),
+                                ("az", t("picker_sort_az")),
+                                ("kcalUp", t("picker_sort_kcal_up")),
+                                ("kcalDown", t("picker_sort_kcal_down")),
+                                ("macroUp", t("picker_sort_macro_up")),
+                                ("macroDown", t("picker_sort_macro")),
+                              ])
+                                PopupMenuItem(
+                                  value: o.$1,
+                                  child: Text(o.$2,
+                                      style: TextStyle(
+                                          color: _pickerSort == o.$1 ? gold : context.sol.onCard,
+                                          fontWeight: _pickerSort == o.$1
+                                              ? FontWeight.w800
+                                              : FontWeight.w500)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (true)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                      child: Row(
+                        children: [
+                          for (final fl in const ["all", "sweet", "salty"])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                    fl == "all"
+                                        ? "Süß & salzig"
+                                        : (fl == "sweet"
+                                            ? t("recipe_flavor_sweet")
+                                            : t("recipe_flavor_salty")),
+                                    style: const TextStyle(fontSize: 12)),
+                                selected: _pickerFlavor == fl,
+                                onSelected: (_) => setL(() => _pickerFlavor = fl),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                      ];
+                      final found = [...rows, ...chRows, ...online];
+                      final all = [
+                        ...filters,
+                        if (found.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Center(
+                                child: Text(t("track_search_none"), style: TextStyle(color: muted))),
+                          ),
+                        ...found,
+                      ];
                       return ListView.builder(
                         padding: const EdgeInsets.only(bottom: 24),
                         itemCount: all.length,
@@ -33026,6 +33034,10 @@ _pickField(
                   ],
                 ),
               ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  children: [
               // Ziel der Mahlzeit
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
@@ -33137,13 +33149,14 @@ _pickField(
                   child: Text(t("gen2_full"), textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white60)),
                 )
-              else
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
-                    children: tab == 0 ? combosView() : builderView(),
-                  ),
+              else ...[
+                const SizedBox(height: 10),
+                for (final w in (tab == 0 ? combosView() : builderView()))
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: w),
+              ],
+                  ],
                 ),
+              ),
               if (tab == 1 && sel.isNotEmpty)
                 SafeArea(
                   top: false,
