@@ -7093,6 +7093,7 @@ class _MainScreenState extends State<MainScreen> {
                               tooltip: t("delete"),
                               icon: const Icon(Icons.close, size: 18, color: Colors.white54),
                               onPressed: () {
+                                _logDeleted([x]);
                                 setState(() {
                                   trackedFoods.remove(x);
                                   _updateMealTotals();
@@ -8637,6 +8638,34 @@ class _MainScreenState extends State<MainScreen> {
         ),
       ),
     );
+  }
+
+  // ───────────── Papierkorb: gelöschte Einträge ─────────────
+  static const String _kDeletedLogKey = "deleted_log_v1";
+  List<Map<String, dynamic>> deletedLog = [];
+
+  void _logDeleted(Iterable<TrackedFood> l) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final e in l) {
+      deletedLog.insert(0, {...e.toMap(), "del": now});
+    }
+    final cutoff = now - const Duration(days: 30).inMilliseconds;
+    deletedLog.removeWhere((m) => ((m["del"] as num?) ?? 0) < cutoff);
+    if (deletedLog.length > 300) deletedLog = deletedLog.sublist(0, 300);
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_kDeletedLogKey, jsonEncode(deletedLog)));
+  }
+
+  void _restoreDeleted(Map<String, dynamic> m) {
+    final e = TrackedFood.fromMap(Map<String, dynamic>.from(m));
+    setState(() {
+      trackedFoods.add(e);
+      deletedLog.remove(m);
+      _updateMealTotals();
+    });
+    _saveAppState();
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_kDeletedLogKey, jsonEncode(deletedLog)));
   }
 
   // ───────────── Prep-Plan: Stufen mit automatischer Umstellung ─────────────
@@ -10565,6 +10594,14 @@ class _MainScreenState extends State<MainScreen> {
     } catch (_) {
       prepPlan = null;
     }
+    try {
+      final rawDel = prefs.getString(_kDeletedLogKey);
+      deletedLog = rawDel == null
+          ? []
+          : [for (final x in (jsonDecode(rawDel) as List)) Map<String, dynamic>.from(x as Map)];
+    } catch (_) {
+      deletedLog = [];
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _applyPrepPlan());
     _prepTimer ??= Timer.periodic(const Duration(minutes: 20), (_) => _applyPrepPlan());
     extraWorkouts = (prefs.getInt(_kExtraWorkoutsKey) ?? 0).clamp(0, 2);
@@ -11539,6 +11576,11 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "dayfoods_view_trash": "Gelöscht",
+      "dayfoods_trash_empty": "Heute nichts gelöscht",
+      "dayfoods_trash_when": "gelöscht um {t}",
+      "dayfoods_trash_restore": "Zurück",
+      "dayfoods_sort_time": "Zeit",
       "pick_session_title": "Gerade hinzugefügt",
       "pick_session_view": "Ansehen",
       "pick_session_empty": "Noch nichts hinzugefügt",
@@ -13114,6 +13156,11 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "dayfoods_view_trash": "Deleted",
+      "dayfoods_trash_empty": "Nothing deleted today",
+      "dayfoods_trash_when": "deleted at {t}",
+      "dayfoods_trash_restore": "Restore",
+      "dayfoods_sort_time": "Time",
       "pick_session_title": "Just added",
       "pick_session_view": "View",
       "pick_session_empty": "Nothing added yet",
@@ -18412,6 +18459,7 @@ class _MainScreenState extends State<MainScreen> {
     const gold = Color(0xFFC9A24A);
     var sortBy = "kcal"; // kcal | protein | grams
     var single = false; // false = zusammengefasst, true = jeder Eintrag einzeln
+    var trash = false; // Reiter „Gelöscht“
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -18437,6 +18485,7 @@ class _MainScreenState extends State<MainScreen> {
                   "carbs" => sumOf(groups[k]!, (e) => e.carbs),
                   "fat" => sumOf(groups[k]!, (e) => e.fat),
                   "grams" => sumOf(groups[k]!, (e) => e.grams),
+                  "time" => groups[k]!.fold<double>(0, (m, e) => math.max(m, (e.at ?? 0).toDouble())),
                   _ => sumOf(groups[k]!, (e) => e.calories),
                 };
             return v(b).compareTo(v(a));
@@ -18546,6 +18595,7 @@ class _MainScreenState extends State<MainScreen> {
           final newG = double.tryParse(ctrl.text.replaceAll(",", ".")) ?? 0;
           setState(() {
             if (res == "delete") {
+              _logDeleted(items);
               trackedFoods.removeWhere((e) => items.contains(e));
             } else if (res == "save" && newG > 0 && total > 0) {
               // Auf alle Einträge anteilig verteilen (Mahlzeiten bleiben erhalten).
@@ -18674,16 +18724,22 @@ class _MainScreenState extends State<MainScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Row(children: [
-                  for (final e in [(false, t("dayfoods_view_total")), (true, t("dayfoods_view_single"))])
+                  for (final e in [(false, t("dayfoods_view_total")), (true, t("dayfoods_view_single")), (null, t("dayfoods_view_trash"))])
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => setS(() => single = e.$1),
+                        onTap: () => setS(() {
+                          trash = e.$1 == null;
+                          if (e.$1 != null) single = e.$1!;
+                        }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 7),
                           decoration: BoxDecoration(
                             border: Border(
                               bottom: BorderSide(
-                                  width: 2, color: single == e.$1 ? gold : Colors.white12),
+                                  width: 2,
+                                  color: (e.$1 == null ? trash : (!trash && single == e.$1))
+                                      ? gold
+                                      : Colors.white12),
                             ),
                           ),
                           alignment: Alignment.center,
@@ -18691,12 +18747,68 @@ class _MainScreenState extends State<MainScreen> {
                               style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 13,
-                                  color: single == e.$1 ? gold : Colors.white54)),
+                                  color: (e.$1 == null ? trash : (!trash && single == e.$1))
+                                      ? gold
+                                      : Colors.white54)),
                         ),
                       ),
                     ),
                 ]),
               ),
+              if (trash)
+                Expanded(
+                  child: Builder(builder: (_) {
+                    final del = deletedLog.where((m) => m["dayKey"] == selectedDayKey).toList();
+                    if (del.isEmpty) {
+                      return Center(
+                          child: Text(t("dayfoods_trash_empty"),
+                              style: const TextStyle(color: Colors.white54)));
+                    }
+                    return ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                      itemCount: del.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(height: 1, color: Colors.white.withValues(alpha: 0.06)),
+                      itemBuilder: (_, i) {
+                        final m = del[i];
+                        final e = TrackedFood.fromMap(Map<String, dynamic>.from(m));
+                        final d = DateTime.fromMillisecondsSinceEpoch((m["del"] as num).toInt());
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                          child: Row(children: [
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(e.food.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 2),
+                                Text(
+                                    "${e.grams.round()} g · ${e.calories.round()} kcal · ${_displayMealName(e.meal)}",
+                                    style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                                Text(
+                                    tFmt("dayfoods_trash_when", {
+                                      "t": "${d.hour.toString().padLeft(2, "0")}:${d.minute.toString().padLeft(2, "0")}"
+                                    }),
+                                    style: const TextStyle(fontSize: 11, color: Colors.white38)),
+                              ]),
+                            ),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(foregroundColor: gold),
+                              icon: const Icon(Icons.restore, size: 18),
+                              label: Text(t("dayfoods_trash_restore")),
+                              onPressed: () {
+                                _restoreDeleted(m);
+                                setS(() {});
+                              },
+                            ),
+                          ]),
+                        );
+                      },
+                    );
+                  }),
+                )
+              else ...[
               if (!single) Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                 child: SingleChildScrollView(
@@ -18709,6 +18821,7 @@ class _MainScreenState extends State<MainScreen> {
                     sortChip("carbs", t("amount_fill_carbs_short")),
                     sortChip("fat", t("fat")),
                     sortChip("grams", t("dayfoods_amount")),
+                    sortChip("time", t("dayfoods_sort_time")),
                   ]),
                 ),
               ),
@@ -18815,6 +18928,7 @@ class _MainScreenState extends State<MainScreen> {
                         },
                       ),
               ),
+              ],
             ],
           ),
         );
@@ -28192,6 +28306,7 @@ _pickField(
                                         unawaited(
                                             _openMoveTrackedFoodDialog(f, meal));
                                       } else if (v == "delete") {
+                                        _logDeleted([f]);
                                         setState(() {
                                           trackedFoods.remove(f);
                                         });
@@ -38203,6 +38318,7 @@ _pickField(
         ) ??
         false;
     if (!shouldReset) return;
+    _logDeleted(trackedFoods.where((t) => t.dayKey == selectedDayKey).toList());
     setState(() {
       trackedFoods.removeWhere((t) => t.dayKey == selectedDayKey);
       lastMealKcalByDay.remove(selectedDayKey);
