@@ -8229,6 +8229,308 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  // ───────────── Prep-Plan: Stufen mit automatischer Umstellung ─────────────
+  static const String _kPrepPlanKey = "prep_plan_v1";
+  /// {"start": "yyyy-mm-dd", "stages": [{"w": Wochen, "k": kcal, "p": g, "f": g}]}
+  /// Letzte Stufe = Open End (w wird ignoriert).
+  Map<String, dynamic>? prepPlan;
+  Timer? _prepTimer;
+
+  static double _prepCarbs(Map s) {
+    final k = (s["k"] as num).toDouble(), p = (s["p"] as num).toDouble(), f = (s["f"] as num).toDouble();
+    return math.max(0, (k - p * 4.1 - f * 9.3) / 4.1);
+  }
+
+  /// Index der aktiven Stufe heute (oder null: kein Plan / noch nicht gestartet).
+  int? _prepActiveIndex([Map<String, dynamic>? plan]) {
+    final pl = plan ?? prepPlan;
+    if (pl == null) return null;
+    final st = (pl["stages"] as List?) ?? const [];
+    if (st.isEmpty) return null;
+    final start = DateTime.tryParse(pl["start"]?.toString() ?? "");
+    if (start == null) return null;
+    final today = _dateOnlyLocal(DateTime.now());
+    final d = today.difference(_dateOnlyLocal(start)).inDays;
+    if (d < 0) return null;
+    var acc = 0;
+    for (var i = 0; i < st.length - 1; i++) {
+      acc += ((st[i]["w"] as num?)?.toInt() ?? 1) * 7;
+      if (d < acc) return i;
+    }
+    return st.length - 1;
+  }
+
+  DateTime _prepStageStart(Map<String, dynamic> pl, int i) {
+    final start = _dateOnlyLocal(DateTime.tryParse(pl["start"].toString()) ?? DateTime.now());
+    var days = 0;
+    final st = pl["stages"] as List;
+    for (var j = 0; j < i; j++) {
+      days += ((st[j]["w"] as num?)?.toInt() ?? 1) * 7;
+    }
+    return start.add(Duration(days: days));
+  }
+
+  void _applyPrepPlan({bool silent = false}) {
+    if (!mounted) return;
+    final i = _prepActiveIndex();
+    if (i == null) return;
+    final s = (prepPlan!["stages"] as List)[i] as Map;
+    final p = (s["p"] as num).toDouble(), f = (s["f"] as num).toDouble(), c = _prepCarbs(s);
+    if ((goalProtein - p).abs() < 0.5 && (goalFat - f).abs() < 0.5 && (goalCarbs - c).abs() < 0.5) {
+      return;
+    }
+    setState(() {
+      goalProtein = p;
+      goalFat = f;
+      goalCarbs = c.roundToDouble();
+      _updateMealTotals();
+    });
+    _saveAppState();
+    if (!silent) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tFmt("prep_switched", {
+        "n": i + 1,
+        "k": (s["k"] as num).round(),
+      }))));
+    }
+  }
+
+  Future<void> _openPrepPlanEditor() async {
+    const gold = Color(0xFFC9A24A);
+    final today = _dateOnlyLocal(DateTime.now());
+    final Map<String, dynamic> plan = prepPlan == null
+        ? {
+            "start": "${today.year}-${today.month.toString().padLeft(2, "0")}-${today.day.toString().padLeft(2, "0")}",
+            "stages": [
+              {"w": 2, "k": goalCalories.round(), "p": goalProtein.round(), "f": goalFat.round()},
+            ],
+          }
+        : jsonDecode(jsonEncode(prepPlan)) as Map<String, dynamic>;
+    final stages = (plan["stages"] as List).cast<Map<String, dynamic>>().toList();
+    String fmtD(DateTime d) => "${d.day}.${d.month}.";
+    final res = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.sol.scaffold,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setL) {
+        plan["stages"] = stages;
+        final active = _prepActiveIndex(plan);
+        final start = DateTime.tryParse(plan["start"].toString()) ?? today;
+        Widget numField(String id, String label, String unit, num v, void Function(num) on) => Expanded(
+              child: TextFormField(
+                key: ValueKey(id),
+                initialValue: v.round().toString(),
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                decoration: InputDecoration(
+                  labelText: label,
+                  suffixText: unit,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                ),
+                onChanged: (x) {
+                  final n = int.tryParse(x.trim());
+                  if (n != null) setL(() => on(n));
+                },
+              ),
+            );
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.9,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(t("prep_title"),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  ),
+                  _sheetCloseButton(ctx),
+                ]),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    Text(t("prep_intro"),
+                        style: const TextStyle(fontSize: 12.5, color: Colors.white60, height: 1.35)),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: start,
+                          firstDate: today.subtract(const Duration(days: 365)),
+                          lastDate: today.add(const Duration(days: 365)),
+                        );
+                        if (d != null) {
+                          setL(() => plan["start"] =
+                              "${d.year}-${d.month.toString().padLeft(2, "0")}-${d.day.toString().padLeft(2, "0")}");
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+                        ),
+                        child: Row(children: [
+                          const Icon(Icons.event, color: gold, size: 20),
+                          const SizedBox(width: 10),
+                          Text(t("prep_start"), style: const TextStyle(color: Colors.white70)),
+                          const Spacer(),
+                          Text("${start.day}.${start.month}.${start.year}",
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                    for (var i = 0; i < stages.length; i++) ...[
+                      const SizedBox(height: 14),
+                      Builder(builder: (_) {
+                        final s = stages[i];
+                        final last = i == stages.length - 1;
+                        final from = _prepStageStart(plan, i);
+                        final to = from.add(Duration(days: ((s["w"] as num?)?.toInt() ?? 1) * 7 - 1));
+                        final isAct = active == i;
+                        return Container(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 8, 14),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            color: isAct ? gold.withValues(alpha: 0.07) : context.sol.card,
+                            border: Border.all(
+                                color: isAct ? gold.withValues(alpha: 0.7) : Colors.white.withValues(alpha: 0.08)),
+                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Row(children: [
+                              Text("${t("prep_stage")} ${i + 1}",
+                                  style: const TextStyle(
+                                      fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: gold)),
+                              if (isAct) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                      color: gold, borderRadius: BorderRadius.circular(6)),
+                                  child: Text(t("prep_active"),
+                                      style: const TextStyle(
+                                          fontSize: 10, color: Colors.black, fontWeight: FontWeight.w800)),
+                                ),
+                              ],
+                              const Spacer(),
+                              Text(last ? "${t("prep_from")} ${fmtD(from)} · ${t("prep_open_end")}" : "${fmtD(from)} – ${fmtD(to)}",
+                                  style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                              if (stages.length > 1)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.close, size: 18, color: Colors.white38),
+                                  onPressed: () => setL(() => stages.removeAt(i)),
+                                )
+                              else
+                                const SizedBox(width: 8),
+                            ]),
+                            if (!last)
+                              Row(children: [
+                                Text(t("prep_duration"), style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                                const Spacer(),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.remove_circle_outline, color: gold),
+                                  onPressed: ((s["w"] as num?) ?? 1) > 1
+                                      ? () => setL(() => s["w"] = ((s["w"] as num?) ?? 1).toInt() - 1)
+                                      : null,
+                                ),
+                                Text(tFmt("prep_weeks", {"n": (s["w"] as num?)?.toInt() ?? 1}),
+                                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.add_circle_outline, color: gold),
+                                  onPressed: () => setL(() => s["w"] = ((s["w"] as num?) ?? 1).toInt() + 1),
+                                ),
+                              ]),
+                            const SizedBox(height: 6),
+                            Row(children: [
+                              numField("k${identityHashCode(s)}", "kcal", "", s["k"] as num, (n) => s["k"] = n),
+                              const SizedBox(width: 8),
+                              numField("p${identityHashCode(s)}", "Protein", "g", s["p"] as num, (n) => s["p"] = n),
+                              const SizedBox(width: 8),
+                              numField("f${identityHashCode(s)}", "Fett", "g", s["f"] as num, (n) => s["f"] = n),
+                              const SizedBox(width: 6),
+                            ]),
+                            const SizedBox(height: 8),
+                            Text(tFmt("prep_carbs_calc", {"c": _prepCarbs(s).round()}),
+                                style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+                          ]),
+                        );
+                      }),
+                    ],
+                    const SizedBox(height: 12),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setL(() {
+                        final l = stages.last;
+                        l["w"] = (l["w"] as num?) ?? 2;
+                        stages.add({"w": 2, "k": l["k"], "p": l["p"], "f": l["f"]});
+                      }),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: gold.withValues(alpha: 0.4)),
+                        ),
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.add, color: gold, size: 18),
+                          const SizedBox(width: 6),
+                          Text(t("prep_add_stage"),
+                              style: const TextStyle(color: gold, fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(t("prep_hint"),
+                        style: const TextStyle(fontSize: 11.5, color: Colors.white38, height: 1.35)),
+                  ],
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: Row(children: [
+                    if (prepPlan != null)
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, "delete"),
+                        child: Text(t("prep_delete"), style: const TextStyle(color: Color(0xFFE57373))),
+                      ),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, "save"),
+                      child: Text(t("save")),
+                    ),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+    if (!mounted || res == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (res == "delete") {
+      setState(() => prepPlan = null);
+      await prefs.remove(_kPrepPlanKey);
+      return;
+    }
+    plan["stages"] = stages;
+    setState(() => prepPlan = plan);
+    await prefs.setString(_kPrepPlanKey, jsonEncode(plan));
+    _applyPrepPlan();
+  }
+
   Future<void> _openPhaseGoalDialog() async {
     final g = phaseGoal;
     final curW = currentWeightKg;
@@ -8326,6 +8628,41 @@ class _MainScreenState extends State<MainScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openPrepPlanEditor();
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFC9A24A).withValues(alpha: 0.5)),
+                          color: const Color(0xFFC9A24A).withValues(alpha: 0.06),
+                        ),
+                        child: Row(children: [
+                          const Icon(Icons.stairs_outlined, color: Color(0xFFC9A24A), size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(t("prep_title"),
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                              Text(
+                                  _prepActiveIndex() == null
+                                      ? (prepPlan == null ? t("prep_entry_sub") : t("prep_entry_planned"))
+                                      : tFmt("prep_entry_active", {
+                                          "n": _prepActiveIndex()! + 1,
+                                          "m": (prepPlan!["stages"] as List).length,
+                                        }),
+                                  style: const TextStyle(fontSize: 11.5, color: Colors.white60)),
+                            ]),
+                          ),
+                          const Icon(Icons.chevron_right, color: Colors.white38),
+                        ]),
+                      ),
+                    ),
                     TextField(
                       controller: targetCtrl,
                       keyboardType:
@@ -9691,6 +10028,14 @@ class _MainScreenState extends State<MainScreen> {
     final savedMealGroupOrder = prefs.getString(_kMealGroupOrderKey);
     threeMeals = prefs.getBool(_kThreeMealsKey) ?? false;
     snacksOn = prefs.getBool(_kSnacksOnKey) ?? true;
+    try {
+      final rawPrep = prefs.getString(_kPrepPlanKey);
+      prepPlan = rawPrep == null ? null : jsonDecode(rawPrep) as Map<String, dynamic>;
+    } catch (_) {
+      prepPlan = null;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyPrepPlan());
+    _prepTimer ??= Timer.periodic(const Duration(minutes: 20), (_) => _applyPrepPlan());
     extraWorkouts = (prefs.getInt(_kExtraWorkoutsKey) ?? 0).clamp(0, 2);
     try {
       final rawMt = prefs.getString(_kMealTimesKey);
@@ -10663,6 +11008,23 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "prep_title": "Prep-Plan (Stufen)",
+      "prep_intro": "Lege deine Werte in Stufen fest – z. B. 2 Wochen 2600 kcal, dann 3 Wochen 2400, dann 2200. Die App stellt am jeweiligen Tag automatisch um. Die letzte Stufe läuft ohne Ende weiter.",
+      "prep_start": "Start",
+      "prep_stage": "STUFE",
+      "prep_active": "AKTIV",
+      "prep_from": "ab",
+      "prep_open_end": "Open End",
+      "prep_duration": "Dauer",
+      "prep_weeks": "{n} Wo.",
+      "prep_carbs_calc": "Kohlenhydrate ergeben sich: {c} g",
+      "prep_add_stage": "Stufe hinzufügen",
+      "prep_hint": "Solange der Plan läuft, überschreibt er deine kcal-/Makroziele am Stufenwechsel. Löschen stoppt das – deine aktuellen Ziele bleiben dann.",
+      "prep_delete": "Plan löschen",
+      "prep_switched": "Prep-Plan: Stufe {n} aktiv · {k} kcal",
+      "prep_entry_sub": "Werte in Stufen vorplanen, automatisch umstellen",
+      "prep_entry_planned": "Geplant – startet am Startdatum",
+      "prep_entry_active": "Läuft · Stufe {n} von {m}",
       "ch_db_group": "SCHWEIZER NÄHRWERTDATENBANK",
       "ch_db_source": "Quelle: Schweizer Nährwertdatenbank V 7.1, BLV – naehrwertdaten.ch",
       "off_search_group": "ONLINE · OPEN FOOD FACTS",
@@ -12207,6 +12569,23 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "prep_title": "Prep plan (stages)",
+      "prep_intro": "Set your targets in stages – e.g. 2 weeks at 2600 kcal, then 3 weeks at 2400, then 2200. The app switches automatically on the day. The last stage runs open-ended.",
+      "prep_start": "Start",
+      "prep_stage": "STAGE",
+      "prep_active": "ACTIVE",
+      "prep_from": "from",
+      "prep_open_end": "open end",
+      "prep_duration": "Duration",
+      "prep_weeks": "{n} wk",
+      "prep_carbs_calc": "Carbs result: {c} g",
+      "prep_add_stage": "Add stage",
+      "prep_hint": "While the plan runs it overwrites your kcal/macro targets at each stage change. Deleting stops that – your current targets stay.",
+      "prep_delete": "Delete plan",
+      "prep_switched": "Prep plan: stage {n} active · {k} kcal",
+      "prep_entry_sub": "Pre-plan targets in stages, switch automatically",
+      "prep_entry_planned": "Planned – starts on start date",
+      "prep_entry_active": "Running · stage {n} of {m}",
       "ch_db_group": "SWISS FOOD COMPOSITION DATABASE",
       "ch_db_source": "Source: Swiss Food Composition Database V 7.1, FSVO – naehrwertdaten.ch",
       "off_search_group": "ONLINE · OPEN FOOD FACTS",
