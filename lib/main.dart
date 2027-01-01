@@ -27445,6 +27445,10 @@ _pickField(
   }
 
   Widget _solWorkoutRecCard(String meal, {VoidCallback? onDone}) {
+    // Nur solange in dieser Mahlzeit heute noch nichts eingetragen ist.
+    if (trackedFoods.any((x) => x.dayKey == selectedDayKey && _mealIs(x.meal, meal))) {
+      return const SizedBox.shrink();
+    }
     final r = _solWorkoutRec(meal);
     if (r == null) return const SizedBox.shrink();
     const gold = Color(0xFFC9A24A);
