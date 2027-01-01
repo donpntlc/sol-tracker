@@ -8526,6 +8526,13 @@ class _MainScreenState extends State<MainScreen> {
   Map<String, dynamic>? prepPlan;
   Timer? _prepTimer;
 
+  /// Dauer einer Stufe in Tagen ("d" frei gewählt, sonst Wochen × 7).
+  static int _prepDays(Map s) {
+    final d = (s["d"] as num?)?.toInt();
+    if (d != null && d > 0) return d;
+    return ((s["w"] as num?)?.toInt() ?? 1) * 7;
+  }
+
   static double _prepCarbs(Map s) {
     if (s["c"] is num) return (s["c"] as num).toDouble();
     final k = (s["k"] as num).toDouble(), p = (s["p"] as num).toDouble(), f = (s["f"] as num).toDouble();
@@ -8545,7 +8552,7 @@ class _MainScreenState extends State<MainScreen> {
     if (d < 0) return null;
     var acc = 0;
     for (var i = 0; i < st.length - 1; i++) {
-      acc += ((st[i]["w"] as num?)?.toInt() ?? 1) * 7;
+      acc += _prepDays(st[i] as Map);
       if (d < acc) return i;
     }
     return st.length - 1;
@@ -8556,7 +8563,7 @@ class _MainScreenState extends State<MainScreen> {
     var days = 0;
     final st = pl["stages"] as List;
     for (var j = 0; j < i; j++) {
-      days += ((st[j]["w"] as num?)?.toInt() ?? 1) * 7;
+      days += _prepDays(st[j] as Map);
     }
     return start.add(Duration(days: days));
   }
@@ -8740,7 +8747,31 @@ class _MainScreenState extends State<MainScreen> {
                         final s = stages[i];
                         final last = i == stages.length - 1;
                         final from = _prepStageStart(plan, i);
-                        final to = from.add(Duration(days: ((s["w"] as num?)?.toInt() ?? 1) * 7 - 1));
+                        final to = from.add(Duration(days: _prepDays(s) - 1));
+                        Future<void> pickRange() async {
+                          final r = await showDateRangePicker(
+                            context: ctx,
+                            firstDate: today.subtract(const Duration(days: 365)),
+                            lastDate: today.add(const Duration(days: 730)),
+                            initialDateRange: last
+                                ? DateTimeRange(start: from, end: from)
+                                : DateTimeRange(start: from, end: to),
+                            saveText: t("save"),
+                          );
+                          if (r == null) return;
+                          setL(() {
+                            final a = _dateOnlyLocal(r.start), b = _dateOnlyLocal(r.end);
+                            if (i == 0) {
+                              plan["start"] =
+                                  "${a.year}-${a.month.toString().padLeft(2, "0")}-${a.day.toString().padLeft(2, "0")}";
+                            } else {
+                              final prevFrom = _prepStageStart(plan, i - 1);
+                              final pd = a.difference(prevFrom).inDays;
+                              if (pd >= 1) stages[i - 1]["d"] = pd;
+                            }
+                            if (!last) s["d"] = math.max(1, b.difference(a).inDays + 1);
+                          });
+                        }
                         final isAct = active == i;
                         return Container(
                           padding: const EdgeInsets.fromLTRB(14, 10, 8, 14),
@@ -8767,8 +8798,26 @@ class _MainScreenState extends State<MainScreen> {
                                 ),
                               ],
                               const Spacer(),
-                              Text(last ? "${t("prep_from")} ${fmtD(from)} · ${t("prep_open_end")}" : "${fmtD(from)} – ${fmtD(to)}",
-                                  style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: pickRange,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: gold.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    const Icon(Icons.calendar_month, size: 14, color: gold),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                        last
+                                            ? "${t("prep_from")} ${fmtD(from)} · ${t("prep_open_end")}"
+                                            : "${fmtD(from)} – ${fmtD(to)}",
+                                        style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                  ]),
+                                ),
+                              ),
                               if (stages.length > 1)
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
@@ -8785,16 +8834,27 @@ class _MainScreenState extends State<MainScreen> {
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.remove_circle_outline, color: gold),
-                                  onPressed: ((s["w"] as num?) ?? 1) > 1
-                                      ? () => setL(() => s["w"] = ((s["w"] as num?) ?? 1).toInt() - 1)
+                                  onPressed: _prepDays(s) > 7
+                                      ? () => setL(() {
+                                            final d = _prepDays(s);
+                                            final w = d % 7 == 0 ? d ~/ 7 - 1 : d ~/ 7;
+                                            s["w"] = math.max(1, w);
+                                            s.remove("d");
+                                          })
                                       : null,
                                 ),
-                                Text(tFmt("prep_weeks", {"n": (s["w"] as num?)?.toInt() ?? 1}),
+                                Text(
+                                    _prepDays(s) % 7 == 0
+                                        ? tFmt("prep_weeks", {"n": _prepDays(s) ~/ 7})
+                                        : tFmt("prep_days", {"n": _prepDays(s)}),
                                     style: const TextStyle(fontWeight: FontWeight.w700)),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
                                   icon: const Icon(Icons.add_circle_outline, color: gold),
-                                  onPressed: () => setL(() => s["w"] = ((s["w"] as num?) ?? 1).toInt() + 1),
+                                  onPressed: () => setL(() {
+                                    s["w"] = _prepDays(s) ~/ 7 + 1;
+                                    s.remove("d");
+                                  }),
                                 ),
                               ]),
                             const SizedBox(height: 6),
@@ -11381,6 +11441,7 @@ class _MainScreenState extends State<MainScreen> {
       "prep_open_end": "Open End",
       "prep_duration": "Dauer",
       "prep_weeks": "{n} Wo.",
+      "prep_days": "{n} Tage",
       "prep_carbs_calc": "Kohlenhydrate ergeben sich: {c} g",
       "prep_add_stage": "Stufe hinzufügen",
       "prep_hint": "Solange der Plan läuft, überschreibt er deine kcal-/Makroziele am Stufenwechsel. Löschen stoppt das – deine aktuellen Ziele bleiben dann.",
@@ -12955,6 +13016,7 @@ class _MainScreenState extends State<MainScreen> {
       "prep_open_end": "open end",
       "prep_duration": "Duration",
       "prep_weeks": "{n} wk",
+      "prep_days": "{n} days",
       "prep_carbs_calc": "Carbs result: {c} g",
       "prep_add_stage": "Add stage",
       "prep_hint": "While the plan runs it overwrites your kcal/macro targets at each stage change. Deleting stops that – your current targets stay.",
