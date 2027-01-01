@@ -3881,15 +3881,17 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  static String _tplFilter = "all"; // all | sweet | salty | vegan
+  static String _tplFilter = "all"; // all | sweet | salty
+  static bool _tplVegan = false; // unabhängig kombinierbar
   bool _tplFilterOk(Map<String, dynamic> tpl) {
-    if (_tplFilter == "all") return true;
+    if (_tplFilter == "all" && !_tplVegan) return true;
     final foods = <Food>[
       for (final n in (tpl["items"] as List))
         if (_foodByName(n.toString()) != null) _foodByName(n.toString())!
     ];
     if (foods.isEmpty) return false;
-    if (_tplFilter == "vegan") return foods.every(_isVegan);
+    if (_tplVegan && !foods.every(_isVegan)) return false;
+    if (_tplFilter == "all") return true;
     final fl = [for (final f in foods) _genFlavorOf(f)];
     final other = _tplFilter == "sweet" ? "salty" : "sweet";
     return fl.contains(_tplFilter) && !fl.contains(other);
@@ -4045,23 +4047,29 @@ class _MainScreenState extends State<MainScreen> {
                         Expanded(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
-                            onTap: () => setL(() => _tplFilter = _tplFilter == e.$1 ? "all" : e.$1),
+                            onTap: () => setL(() {
+                              if (e.$1 == "vegan") {
+                                _tplVegan = !_tplVegan;
+                              } else {
+                                _tplFilter = e.$1;
+                              }
+                            }),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 9),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
-                                color: _tplFilter == e.$1 ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
+                                color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
                                 border: Border.all(
-                                    color: _tplFilter == e.$1
+                                    color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1)
                                         ? const Color(0xFFC9A24A)
                                         : Colors.white.withValues(alpha: 0.16)),
                               ),
                               child: Text(e.$2,
                                   style: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: _tplFilter == e.$1 ? FontWeight.w700 : FontWeight.w500,
-                                      color: _tplFilter == e.$1 ? const Color(0xFFC9A24A) : null)),
+                                      fontWeight: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? FontWeight.w700 : FontWeight.w500,
+                                      color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? const Color(0xFFC9A24A) : null)),
                             ),
                           ),
                         ),
@@ -4292,23 +4300,29 @@ class _MainScreenState extends State<MainScreen> {
                         Expanded(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
-                            onTap: () => setL(() => _tplFilter = _tplFilter == e.$1 ? "all" : e.$1),
+                            onTap: () => setL(() {
+                              if (e.$1 == "vegan") {
+                                _tplVegan = !_tplVegan;
+                              } else {
+                                _tplFilter = e.$1;
+                              }
+                            }),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 9),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
-                                color: _tplFilter == e.$1 ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
+                                color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
                                 border: Border.all(
-                                    color: _tplFilter == e.$1
+                                    color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1)
                                         ? const Color(0xFFC9A24A)
                                         : Colors.white.withValues(alpha: 0.16)),
                               ),
                               child: Text(e.$2,
                                   style: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: _tplFilter == e.$1 ? FontWeight.w700 : FontWeight.w500,
-                                      color: _tplFilter == e.$1 ? const Color(0xFFC9A24A) : null)),
+                                      fontWeight: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? FontWeight.w700 : FontWeight.w500,
+                                      color: (e.$1 == "vegan" ? _tplVegan : _tplFilter == e.$1) ? const Color(0xFFC9A24A) : null)),
                             ),
                           ),
                         ),
