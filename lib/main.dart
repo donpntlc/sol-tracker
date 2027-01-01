@@ -3881,6 +3881,20 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  static String _tplFilter = "all"; // all | sweet | salty | vegan
+  bool _tplFilterOk(Map<String, dynamic> tpl) {
+    if (_tplFilter == "all") return true;
+    final foods = <Food>[
+      for (final n in (tpl["items"] as List))
+        if (_foodByName(n.toString()) != null) _foodByName(n.toString())!
+    ];
+    if (foods.isEmpty) return false;
+    if (_tplFilter == "vegan") return foods.every(_isVegan);
+    final fl = [for (final f in foods) _genFlavorOf(f)];
+    final other = _tplFilter == "sweet" ? "salty" : "sweet";
+    return fl.contains(_tplFilter) && !fl.contains(other);
+  }
+
   Widget _mealTemplatesContent(String meal, StateSetter setL, BuildContext ctx,
       {VoidCallback? onBuildYourself}) {
           Widget tile(Map<String, dynamic> tpl) {
@@ -4013,15 +4027,57 @@ class _MainScreenState extends State<MainScreen> {
                     const SizedBox(height: 10),
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
                   ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 2),
+                    child: Row(children: [
+                      for (final e in [
+                        ("all", t("gen2_any")),
+                        ("sweet", t("recipe_flavor_sweet")),
+                        ("salty", t("recipe_flavor_salty")),
+                        ("vegan", "Vegan"),
+                      ]) ...[
+                        if (e.$1 == "vegan")
+                          Container(
+                              width: 1, height: 22, margin: const EdgeInsets.symmetric(horizontal: 6),
+                              color: Colors.white24)
+                        else if (e.$1 != "all")
+                          const SizedBox(width: 6),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setL(() => _tplFilter = _tplFilter == e.$1 ? "all" : e.$1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                color: _tplFilter == e.$1 ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
+                                border: Border.all(
+                                    color: _tplFilter == e.$1
+                                        ? const Color(0xFFC9A24A)
+                                        : Colors.white.withValues(alpha: 0.16)),
+                              ),
+                              child: Text(e.$2,
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: _tplFilter == e.$1 ? FontWeight.w700 : FontWeight.w500,
+                                      color: _tplFilter == e.$1 ? const Color(0xFFC9A24A) : null)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ]),
+                  ),
                   Builder(builder: (_) {
-                    final all = [...userMealTemplates, ...sol];
+                    final all = [...userMealTemplates, ...sol].where(_tplFilterOk).toList();
                     final favs = all.where((x) => _tplFavIds.contains(_tplId(x))).toList();
-                    final rest = sol.where((x) => !_tplFavIds.contains(_tplId(x)));
+                    final rest = sol.where(_tplFilterOk).where((x) => !_tplFavIds.contains(_tplId(x)));
                     int byUse(Map<String, dynamic> a, Map<String, dynamic> b) =>
                         (_tplUsage[_tplId(b)] ?? 0).compareTo(_tplUsage[_tplId(a)] ?? 0);
                     final fitting = rest.where((x) => _tplFits(x, meal)).toList()..sort(byUse);
                     final other = rest.where((x) => !_tplFits(x, meal)).toList()..sort(byUse);
                     final mine = userMealTemplates
+                        .where(_tplFilterOk)
                         .where((x) => !_tplFavIds.contains(_tplId(x)))
                         .toList()
                       ..sort(byUse);
@@ -4218,15 +4274,57 @@ class _MainScreenState extends State<MainScreen> {
                     const SizedBox(height: 10),
                     _solWorkoutRecCard(meal, onDone: () => Navigator.pop(ctx)),
                   ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 2),
+                    child: Row(children: [
+                      for (final e in [
+                        ("all", t("gen2_any")),
+                        ("sweet", t("recipe_flavor_sweet")),
+                        ("salty", t("recipe_flavor_salty")),
+                        ("vegan", "Vegan"),
+                      ]) ...[
+                        if (e.$1 == "vegan")
+                          Container(
+                              width: 1, height: 22, margin: const EdgeInsets.symmetric(horizontal: 6),
+                              color: Colors.white24)
+                        else if (e.$1 != "all")
+                          const SizedBox(width: 6),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => setL(() => _tplFilter = _tplFilter == e.$1 ? "all" : e.$1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                color: _tplFilter == e.$1 ? const Color(0xFFC9A24A).withValues(alpha: 0.14) : null,
+                                border: Border.all(
+                                    color: _tplFilter == e.$1
+                                        ? const Color(0xFFC9A24A)
+                                        : Colors.white.withValues(alpha: 0.16)),
+                              ),
+                              child: Text(e.$2,
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: _tplFilter == e.$1 ? FontWeight.w700 : FontWeight.w500,
+                                      color: _tplFilter == e.$1 ? const Color(0xFFC9A24A) : null)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ]),
+                  ),
                   Builder(builder: (_) {
-                    final all = [...userMealTemplates, ...sol];
+                    final all = [...userMealTemplates, ...sol].where(_tplFilterOk).toList();
                     final favs = all.where((x) => _tplFavIds.contains(_tplId(x))).toList();
-                    final rest = sol.where((x) => !_tplFavIds.contains(_tplId(x)));
+                    final rest = sol.where(_tplFilterOk).where((x) => !_tplFavIds.contains(_tplId(x)));
                     int byUse(Map<String, dynamic> a, Map<String, dynamic> b) =>
                         (_tplUsage[_tplId(b)] ?? 0).compareTo(_tplUsage[_tplId(a)] ?? 0);
                     final fitting = rest.where((x) => _tplFits(x, meal)).toList()..sort(byUse);
                     final other = rest.where((x) => !_tplFits(x, meal)).toList()..sort(byUse);
                     final mine = userMealTemplates
+                        .where(_tplFilterOk)
                         .where((x) => !_tplFavIds.contains(_tplId(x)))
                         .toList()
                       ..sort(byUse);
