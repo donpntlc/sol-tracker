@@ -377,6 +377,23 @@ DateTime dateFromKey(String key) {
 }
 
 /// Open Food Facts: Barcode → API, vor Vorschau-Dialog.
+/// Feste Leiste oben in einer CustomScrollView (z. B. ‹ Heute ›).
+class _PinnedBarDelegate extends SliverPersistentHeaderDelegate {
+  _PinnedBarDelegate({required this.height, required this.color, required this.child});
+  final double height;
+  final Color color;
+  final Widget child;
+  @override
+  double get minExtent => height;
+  @override
+  double get maxExtent => height;
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      ColoredBox(color: color, child: SizedBox.expand(child: child));
+  @override
+  bool shouldRebuild(covariant _PinnedBarDelegate old) => true;
+}
+
 class _OffFetchResult {
   const _OffFetchResult({
     required this.barcode,
@@ -25525,7 +25542,14 @@ _pickField(
       ),
       body: CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(child: _dayNavBar()),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _PinnedBarDelegate(
+              height: 58,
+              color: context.sol.scaffold,
+              child: Padding(padding: const EdgeInsets.only(bottom: 6), child: _dayNavBar()),
+            ),
+          ),
           if (isCheatDay(selectedDayKey))
             SliverToBoxAdapter(child: _cheatDayBanner(selectedDayKey)),
           if (_isAggressiveMode)
