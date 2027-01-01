@@ -5853,6 +5853,14 @@ class _MainScreenState extends State<MainScreen> {
     Widget Function(BuildContext, BuildContext, StateSetter)? genBody;
     await _loadTplPrefs();
     var q = "";
+    // Sitzung: alles, was in diesem Fenster schon getrackt wurde (Stapel).
+    final session = <TrackedFood>[];
+    Future<bool> amt(Future<bool> Function() run) async {
+      final before = trackedFoods.toSet();
+      final ok = await run();
+      if (ok) session.addAll(trackedFoods.where((x) => !before.contains(x)));
+      return ok;
+    }
     await _loadChFoods();
     List<_OffFetchResult>? offRes; // Online-Treffer (Open Food Facts)
     var offQ = "";
@@ -6268,7 +6276,7 @@ class _MainScreenState extends State<MainScreen> {
                                         }
                                         hit ??= await _showOffPreviewFromOff(fetch);
                                         if (hit == null || !ctx.mounted) return;
-                                        final added = await amt(() => _openAmountDialog(hit, meal, fillTag: fillTag));
+                                        final added = await amt(() => _openAmountDialog(hit!, meal, fillTag: fillTag));
                                         if (added && ctx.mounted) setL(() {});
                                       }
                                     : (_pickerInlineTabs && m.$1 == "tpl")
@@ -6566,7 +6574,7 @@ class _MainScreenState extends State<MainScreen> {
                                 }
                                 hit ??= await _showOffPreviewFromOff(r);
                                 if (hit == null || !ctx.mounted) return;
-                                final added = await amt(() => _openAmountDialog(hit, meal, fillTag: fillTag));
+                                final added = await amt(() => _openAmountDialog(hit!, meal, fillTag: fillTag));
                                 if (added && ctx.mounted) setL(() {});
                               },
                               child: Padding(
