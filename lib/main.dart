@@ -8254,19 +8254,20 @@ class _MainScreenState extends State<MainScreen> {
   Timer? _prepTimer;
 
   static double _prepCarbs(Map s) {
+    if (s["c"] is num) return (s["c"] as num).toDouble();
     final k = (s["k"] as num).toDouble(), p = (s["p"] as num).toDouble(), f = (s["f"] as num).toDouble();
     return math.max(0, (k - p * 4.1 - f * 9.3) / 4.1);
   }
 
   /// Index der aktiven Stufe heute (oder null: kein Plan / noch nicht gestartet).
-  int? _prepActiveIndex([Map<String, dynamic>? plan]) {
+  int? _prepActiveIndex([Map<String, dynamic>? plan, DateTime? on]) {
     final pl = plan ?? prepPlan;
     if (pl == null) return null;
     final st = (pl["stages"] as List?) ?? const [];
     if (st.isEmpty) return null;
     final start = DateTime.tryParse(pl["start"]?.toString() ?? "");
     if (start == null) return null;
-    final today = _dateOnlyLocal(DateTime.now());
+    final today = _dateOnlyLocal(on ?? DateTime.now());
     final d = today.difference(_dateOnlyLocal(start)).inDays;
     if (d < 0) return null;
     var acc = 0;
@@ -8312,6 +8313,40 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
+  /// Hinweis am Tag vor einem Stufenwechsel: „Ab morgen neue Makros“.
+  Widget? _prepTomorrowBanner() {
+    if (prepPlan == null) return null;
+    final now = DateTime.now();
+    final a = _prepActiveIndex(null, now);
+    final b = _prepActiveIndex(null, now.add(const Duration(days: 1)));
+    if (b == null || a == b) return null;
+    final s = (prepPlan!["stages"] as List)[b] as Map;
+    const gold = Color(0xFFC9A24A);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: gold.withValues(alpha: 0.08),
+        border: Border.all(color: gold.withValues(alpha: 0.6)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.stairs_outlined, color: gold, size: 22),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tFmt("prep_tomorrow_title", {"n": b + 1}),
+                style: const TextStyle(fontWeight: FontWeight.w800, color: gold, fontSize: 13.5)),
+            const SizedBox(height: 2),
+            Text(
+                "${(s["k"] as num).round()} kcal · P ${(s["p"] as num).round()} · K ${_prepCarbs(s).round()} · F ${(s["f"] as num).round()}",
+                style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Future<void> _openPrepPlanEditor() async {
     const gold = Color(0xFFC9A24A);
     final today = _dateOnlyLocal(DateTime.now());
@@ -8319,12 +8354,21 @@ class _MainScreenState extends State<MainScreen> {
         ? {
             "start": "${today.year}-${today.month.toString().padLeft(2, "0")}-${today.day.toString().padLeft(2, "0")}",
             "stages": [
-              {"w": 2, "k": goalCalories.round(), "p": goalProtein.round(), "f": goalFat.round()},
+              {"w": 2, "k": goalCalories.round(), "p": goalProtein.round(), "c": goalCarbs.round(), "f": goalFat.round()},
             ],
           }
         : jsonDecode(jsonEncode(prepPlan)) as Map<String, dynamic>;
     final stages = (plan["stages"] as List).cast<Map<String, dynamic>>().toList();
     String fmtD(DateTime d) => "${d.day}.${d.month}.";
+    for (final st in stages) {
+      st["c"] = _prepCarbs(st).round();
+    }
+    final ctrls = <int, Map<String, TextEditingController>>{};
+    Map<String, TextEditingController> cOf(Map<String, dynamic> st) =>
+        ctrls.putIfAbsent(identityHashCode(st), () => {
+              for (final k in const ["k", "p", "c", "f"])
+                k: TextEditingController(text: ((st[k] as num?) ?? 0).round().toString()),
+            });
     final res = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -8334,10 +8378,9 @@ class _MainScreenState extends State<MainScreen> {
         plan["stages"] = stages;
         final active = _prepActiveIndex(plan);
         final start = DateTime.tryParse(plan["start"].toString()) ?? today;
-        Widget numField(String id, String label, String unit, num v, void Function(num) on) => Expanded(
-              child: TextFormField(
-                key: ValueKey(id),
-                initialValue: v.round().toString(),
+        Widget numField(Map<String, dynamic> st, String key, String label, String unit) => Expanded(
+              child: TextField(
+                controller: cOf(st)[key],
                 keyboardType: TextInputType.number,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -8348,8 +8391,21 @@ class _MainScreenState extends State<MainScreen> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                 ),
                 onChanged: (x) {
-                  final n = int.tryParse(x.trim());
-                  if (n != null) setL(() => on(n));
+                  final n = int.tryParse(x.trim()) ?? 0;
+                  final c = cOf(st);
+                  setL(() {
+                    st[key] = n;
+                    final p = (st["p"] as num).toDouble(), f = (st["f"] as num).toDouble();
+                    if (key == "k") {
+                      final carbs = math.max(0.0, (n - p * 4.1 - f * 9.3) / 4.1).round();
+                      st["c"] = carbs;
+                      c["c"]!.text = "$carbs";
+                    } else {
+                      final k = (p * 4.1 + (st["c"] as num).toDouble() * 4.1 + f * 9.3).round();
+                      st["k"] = k;
+                      c["k"]!.text = "$k";
+                    }
+                  });
                 },
               ),
             );
@@ -8470,16 +8526,21 @@ class _MainScreenState extends State<MainScreen> {
                               ]),
                             const SizedBox(height: 6),
                             Row(children: [
-                              numField("k${identityHashCode(s)}", "kcal", "", s["k"] as num, (n) => s["k"] = n),
+                              numField(s, "k", "kcal", ""),
                               const SizedBox(width: 8),
-                              numField("p${identityHashCode(s)}", "Protein", "g", s["p"] as num, (n) => s["p"] = n),
+                              numField(s, "p", "Protein", "g"),
+                              const SizedBox(width: 6),
+                            ]),
+                            const SizedBox(height: 10),
+                            Row(children: [
+                              numField(s, "c", "KH", "g"),
                               const SizedBox(width: 8),
-                              numField("f${identityHashCode(s)}", "Fett", "g", s["f"] as num, (n) => s["f"] = n),
+                              numField(s, "f", "Fett", "g"),
                               const SizedBox(width: 6),
                             ]),
                             const SizedBox(height: 8),
-                            Text(tFmt("prep_carbs_calc", {"c": _prepCarbs(s).round()}),
-                                style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+                            Text(t("prep_link_hint"),
+                                style: const TextStyle(fontSize: 11.5, color: Colors.white38)),
                           ]),
                         );
                       }),
@@ -8490,7 +8551,7 @@ class _MainScreenState extends State<MainScreen> {
                       onTap: () => setL(() {
                         final l = stages.last;
                         l["w"] = (l["w"] as num?) ?? 2;
-                        stages.add({"w": 2, "k": l["k"], "p": l["p"], "f": l["f"]});
+                        stages.add({"w": 2, "k": l["k"], "p": l["p"], "c": l["c"], "f": l["f"]});
                       }),
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -11025,6 +11086,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "prep_link_hint": "kcal ändern passt KH an · Makros ändern passt kcal an",
+      "prep_tomorrow_title": "Ab morgen neue Makros · Stufe {n}",
       "prep_title": "Prep-Plan (Stufen)",
       "prep_intro": "Lege deine Werte in Stufen fest – z. B. 2 Wochen 2600 kcal, dann 3 Wochen 2400, dann 2200. Die App stellt am jeweiligen Tag automatisch um. Die letzte Stufe läuft ohne Ende weiter.",
       "prep_start": "Start",
@@ -12586,6 +12649,8 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "prep_link_hint": "Changing kcal adjusts carbs · changing macros adjusts kcal",
+      "prep_tomorrow_title": "New macros from tomorrow · stage {n}",
       "prep_title": "Prep plan (stages)",
       "prep_intro": "Set your targets in stages – e.g. 2 weeks at 2600 kcal, then 3 weeks at 2400, then 2200. The app switches automatically on the day. The last stage runs open-ended.",
       "prep_start": "Start",
@@ -25550,6 +25615,8 @@ _pickField(
               child: Padding(padding: const EdgeInsets.only(bottom: 6), child: _dayNavBar()),
             ),
           ),
+          if (_prepTomorrowBanner() != null)
+            SliverToBoxAdapter(child: _prepTomorrowBanner()!),
           if (isCheatDay(selectedDayKey))
             SliverToBoxAdapter(child: _cheatDayBanner(selectedDayKey)),
           if (_isAggressiveMode)
