@@ -5916,8 +5916,8 @@ class _MainScreenState extends State<MainScreen> {
                   sub: "P ${f.protein.round()} · K ${f.carbs.round()} · F ${f.fat.round()}",
                   trailing: "${f.calories.round()} kcal",
                   onTap: () async {
-                    final added = await _openAmountDialog(f, meal);
-                    if (added && ctx.mounted) Navigator.pop(ctx);
+                    final added = await amt(() => _openAmountDialog(f, meal));
+                    if (added && ctx.mounted) setL(() {});
                   },
                 ),
               if (fitCount > 0) head(tFmt("tpl_fits_head", {"m": _displayMealName(meal)})),
@@ -6081,10 +6081,10 @@ class _MainScreenState extends State<MainScreen> {
                     },
                     onInfo: () => _showRecipeInfoDialog(f),
                     onTap: () async {
-                      final added = await _openAmountDialog(f, meal,
+                      final added = await amt(() => _openAmountDialog(f, meal,
                           fillTag: fillTag,
-                          initGrams: _pickerType == "recent" ? recentGrams[f.name] : null);
-                      if (added && ctx.mounted) Navigator.pop(ctx);
+                          initGrams: _pickerType == "recent" ? recentGrams[f.name] : null));
+                      if (added && ctx.mounted) setL(() {});
                     },
                   );
                 }(),
@@ -6268,8 +6268,8 @@ class _MainScreenState extends State<MainScreen> {
                                         }
                                         hit ??= await _showOffPreviewFromOff(fetch);
                                         if (hit == null || !ctx.mounted) return;
-                                        final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
-                                        if (added && ctx.mounted) Navigator.pop(ctx);
+                                        final added = await amt(() => _openAmountDialog(hit, meal, fillTag: fillTag));
+                                        if (added && ctx.mounted) setL(() {});
                                       }
                                     : (_pickerInlineTabs && m.$1 == "tpl")
                                     ? () => setL(() => pickTab = pickTab == "tpl" ? "food" : "tpl")
@@ -6446,8 +6446,8 @@ class _MainScreenState extends State<MainScreen> {
                                 final food = _chFoodToFood(r);
                                 setState(() => foodDatabase.add(food));
                                 _saveAppState();
-                                final added = await _openAmountDialog(food, meal, fillTag: fillTag);
-                                if (added && ctx.mounted) Navigator.pop(ctx);
+                                final added = await amt(() => _openAmountDialog(food, meal, fillTag: fillTag));
+                                if (added && ctx.mounted) setL(() {});
                               },
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
@@ -6566,8 +6566,8 @@ class _MainScreenState extends State<MainScreen> {
                                 }
                                 hit ??= await _showOffPreviewFromOff(r);
                                 if (hit == null || !ctx.mounted) return;
-                                final added = await _openAmountDialog(hit, meal, fillTag: fillTag);
-                                if (added && ctx.mounted) Navigator.pop(ctx);
+                                final added = await amt(() => _openAmountDialog(hit, meal, fillTag: fillTag));
+                                if (added && ctx.mounted) setL(() {});
                               },
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
@@ -6760,12 +6760,277 @@ class _MainScreenState extends State<MainScreen> {
                     }),
                   ),
                   ],
+                  if (session.isNotEmpty)
+                    SafeArea(
+                      top: false,
+                      child: InkWell(
+                        onTap: () async {
+                          await _openPickSessionSheet(meal, session);
+                          if (ctx.mounted) setL(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                          decoration: BoxDecoration(
+                            color: context.sol.card,
+                            border: Border(top: BorderSide(color: gold.withValues(alpha: 0.5))),
+                          ),
+                          child: Row(children: [
+                            Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(color: gold, shape: BoxShape.circle),
+                              child: Text("${session.length}",
+                                  style: const TextStyle(
+                                      color: Colors.black, fontWeight: FontWeight.w800, fontSize: 13)),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(t("pick_session_title"),
+                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                                Text(
+                                    "${session.fold<double>(0, (a, x) => a + x.food.calories * x.grams / 100).round()} kcal · ${session.fold<double>(0, (a, x) => a + x.grams).round()} g",
+                                    style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                              ]),
+                            ),
+                            Text(t("pick_session_view"),
+                                style: const TextStyle(color: gold, fontWeight: FontWeight.w700)),
+                            const Icon(Icons.chevron_right, color: gold),
+                          ]),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           );
         },
       ),
+    );
+  }
+
+  /// Liste der in diesem Picker-Fenster getrackten Einträge + als Mahlzeit/Rezept speichern.
+  Future<void> _openPickSessionSheet(String meal, List<TrackedFood> session) async {
+    const gold = Color(0xFFC9A24A);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: context.sol.scaffold,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setL) {
+        double sum(double Function(Food) m) =>
+            session.fold(0.0, (a, x) => a + m(x.food) * x.grams / 100);
+        final totalG = session.fold<double>(0, (a, x) => a + x.grams);
+        Future<void> saveMeal() async {
+          final nameCtrl = TextEditingController();
+          final name = await showDialog<String?>(
+            context: ctx,
+            builder: (d) => AlertDialog(
+              title: Text(t("pick_session_as_meal")),
+              content: TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(labelText: t("meal_tpl_name")),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d), child: Text(t("cancel"))),
+                FilledButton(onPressed: () => Navigator.pop(d, nameCtrl.text.trim()), child: Text(t("save"))),
+              ],
+            ),
+          );
+          if (name == null || name.isEmpty) return;
+          setState(() {
+            userMealTemplates.add({
+              "id": "u${DateTime.now().millisecondsSinceEpoch}",
+              "name": name,
+              "items": [for (final x in session) x.food.name],
+              "grams": [for (final x in session) x.grams],
+            });
+          });
+          await _saveMealTemplates();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t("gen2_saved"))));
+          }
+        }
+
+        Future<void> saveRecipe() async {
+          final nameCtrl = TextEditingController();
+          final portionCtrl = TextEditingController(text: totalG.round().toString());
+          final ok = await showDialog<bool>(
+            context: ctx,
+            builder: (d) => AlertDialog(
+              title: Text(t("pick_session_as_recipe")),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(labelText: t("pick_session_recipe_name")),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: portionCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: t("pick_session_portion"),
+                    suffixText: "g",
+                    helperText: tFmt("pick_session_total", {"g": totalG.round()}),
+                  ),
+                ),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: Text(t("cancel"))),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(t("save"))),
+              ],
+            ),
+          );
+          if (ok != true || nameCtrl.text.trim().isEmpty || totalG <= 0) return;
+          final portion = double.tryParse(portionCtrl.text.trim().replaceAll(",", ".")) ?? totalG;
+          double per100(double Function(Food) m) => sum(m) / totalG * 100;
+          final recipe = Food(
+            name: nameCtrl.text.trim(),
+            protein: per100((f) => f.protein),
+            carbs: per100((f) => f.carbs),
+            sugar: per100((f) => f.sugar),
+            fiber: per100((f) => f.fiber),
+            fat: per100((f) => f.fat),
+            category: "Rezepte",
+            type: "",
+            isDefault: false,
+            ingredients: [for (final x in session) "${x.food.name}, ${x.grams.round()} g"],
+            basePortionGrams: portion > 0 ? portion : totalG,
+            portionHint: "1 Portion ≈ ${(portion > 0 ? portion : totalG).round()} g",
+          );
+          setState(() => foodDatabase.add(recipe));
+          _saveAppState();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(tFmt("pick_session_recipe_saved", {"n": recipe.name}))));
+          }
+        }
+
+        return SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.75,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 4),
+              child: Row(children: [
+                Expanded(
+                  child: Text(t("pick_session_title"),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                ),
+                _sheetCloseButton(ctx),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(children: [
+                Text("${sum((f) => f.calories).round()} kcal",
+                    style: const TextStyle(color: gold, fontWeight: FontWeight.w800, fontSize: 15)),
+                Text("  ·  P ${sum((f) => f.protein).round()} · K ${sum((f) => f.carbs).round()} · F ${sum((f) => f.fat).round()} · ${totalG.round()} g",
+                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              ]),
+            ),
+            Expanded(
+              child: session.isEmpty
+                  ? Center(child: Text(t("pick_session_empty"), style: const TextStyle(color: Colors.white54)))
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      itemCount: session.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+                      itemBuilder: (_, i) {
+                        final x = session[i];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                          child: Row(children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: _foodThumbnail(x.food, size: 40),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(x.food.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                                Text("${x.grams.round()} g · ${(x.food.calories * x.grams / 100).round()} kcal",
+                                    style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                              ]),
+                            ),
+                            IconButton(
+                              tooltip: t("delete"),
+                              icon: const Icon(Icons.close, size: 18, color: Colors.white54),
+                              onPressed: () {
+                                setState(() {
+                                  trackedFoods.remove(x);
+                                  _updateMealTotals();
+                                });
+                                _saveAppState();
+                                setL(() => session.removeAt(i));
+                              },
+                            ),
+                          ]),
+                        );
+                      },
+                    ),
+            ),
+            if (session.length >= 2)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: gold,
+                        side: BorderSide(color: gold.withValues(alpha: 0.5)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                      label: Text(t("pick_session_as_meal")),
+                      onPressed: saveMeal,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: gold,
+                        side: BorderSide(color: gold.withValues(alpha: 0.5)),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: const Icon(Icons.menu_book_outlined, size: 18),
+                      label: Text(t("pick_session_as_recipe")),
+                      onPressed: saveRecipe,
+                    ),
+                  ),
+                ]),
+              ),
+            if (session.length >= 2)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                child: Text(t("pick_session_save_hint"),
+                    style: const TextStyle(fontSize: 11, color: Colors.white38, height: 1.35)),
+              ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(t("pick_session_continue")),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        );
+      }),
     );
   }
 
@@ -11086,6 +11351,17 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "pick_session_title": "Gerade hinzugefügt",
+      "pick_session_view": "Ansehen",
+      "pick_session_empty": "Noch nichts hinzugefügt",
+      "pick_session_as_meal": "Als Mahlzeit",
+      "pick_session_as_recipe": "Als Rezept",
+      "pick_session_recipe_name": "Name des Rezepts",
+      "pick_session_portion": "1 Portion",
+      "pick_session_total": "Alles zusammen: {g} g",
+      "pick_session_recipe_saved": "Rezept „{n}“ gespeichert",
+      "pick_session_save_hint": "Mahlzeit = die Lebensmittel als Kombi merken (SOL passt Mengen an dein Ziel an). Rezept = ein Gericht mit festen Grammangaben und Portionsgrösse.",
+      "pick_session_continue": "Weiter hinzufügen",
       "prep_link_hint": "kcal ändern passt KH an · Makros ändern passt kcal an",
       "prep_tomorrow_title": "Ab morgen neue Makros · Stufe {n}",
       "prep_title": "Prep-Plan (Stufen)",
@@ -12649,6 +12925,17 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "pick_session_title": "Just added",
+      "pick_session_view": "View",
+      "pick_session_empty": "Nothing added yet",
+      "pick_session_as_meal": "As meal",
+      "pick_session_as_recipe": "As recipe",
+      "pick_session_recipe_name": "Recipe name",
+      "pick_session_portion": "1 portion",
+      "pick_session_total": "All together: {g} g",
+      "pick_session_recipe_saved": "Recipe “{n}” saved",
+      "pick_session_save_hint": "Meal = remember the foods as a combo (SOL adapts amounts to your target). Recipe = one dish with fixed grams and portion size.",
+      "pick_session_continue": "Keep adding",
       "prep_link_hint": "Changing kcal adjusts carbs · changing macros adjusts kcal",
       "prep_tomorrow_title": "New macros from tomorrow · stage {n}",
       "prep_title": "Prep plan (stages)",
