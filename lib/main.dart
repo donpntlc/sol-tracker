@@ -11609,6 +11609,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Serie",
       "phase_goal_label": "Ziel",
       "plan_add_button": "Vormerken",
+      "pot_tab": "Topf",
+      "pot_intro": "Wirf rein, was du essen willst – beliebig viele Lebensmittel. SOL rechnet alle Mengen gemeinsam aus, sodass P, K und F zusammen möglichst genau aufs Ziel kommen. Optional markieren, wofür ein Lebensmittel da ist (P/K/F).",
+      "pot_add": "Lebensmittel",
+      "pot_role_auto": "Auto",
       "dayfoods_view_trash": "Gelöscht",
       "dayfoods_trash_empty": "Heute nichts gelöscht",
       "dayfoods_trash_when": "gelöscht um {t}",
@@ -13189,6 +13193,10 @@ class _MainScreenState extends State<MainScreen> {
       "tracking_streak_label": "Streak",
       "phase_goal_label": "Goal",
       "plan_add_button": "Plan",
+      "pot_tab": "Pot",
+      "pot_intro": "Throw in what you want to eat – any number of foods. SOL calculates all amounts together so P, C and F hit the target as closely as possible. Optionally mark what a food is for (P/C/F).",
+      "pot_add": "Food",
+      "pot_role_auto": "Auto",
       "dayfoods_view_trash": "Deleted",
       "dayfoods_trash_empty": "Nothing deleted today",
       "dayfoods_trash_when": "deleted at {t}",
@@ -33405,6 +33413,9 @@ _pickField(
     Food? pickC;
     Food? pickF;
     final extras = <(Food, double)>[]; // weitere Lebensmittel/Rezepte, feste Menge
+    // „Topf“: beliebige Lebensmittel, Rolle optional (A = automatisch, P, K, F).
+    final pot = <Food>[];
+    final potRole = <Food, String>{};
     double? ovP, ovC, ovF; // eigene feste Mengen
     final showAll = [false, false, false]; // „Alle anzeigen“ je Schritt
 
@@ -34179,7 +34190,186 @@ _pickField(
           ];
         }
 
-        final sel = picked();
+        // ── Topf: gemeinsame Optimierung aller Zutaten auf P/K/F-Ziel ──
+        List<(Food, double)> potSolved() {
+          if (pot.isEmpty) return const [];
+          final tg = [tP, tC, tF];
+          double mac(Food f, int m) => m == 0 ? f.protein : (m == 1 ? f.carbs : f.fat);
+          final n = pot.length;
+          final fixed = List<double?>.filled(n, null);
+          final res = [...tg];
+          for (var i = 0; i < n; i++) {
+            final f = pot[i];
+            if (f.isRecipe) {
+              fixed[i] = _fixedGramsFor(f) / 100;
+            } else if (f.calories < 60 && (potRole[f] ?? "A") == "A") {
+              final d = _defaultPortion(f).$2;
+              fixed[i] = (d > 0 ? d : 150.0).clamp(80.0, 250.0) / 100;
+            }
+            if (fixed[i] != null) {
+              for (var m = 0; m < 3; m++) {
+                res[m] -= mac(f, m) * fixed[i]!;
+              }
+            }
+          }
+          for (var m = 0; m < 3; m++) {
+            if (res[m] < 0) res[m] = 0;
+          }
+          // Rolle je Zutat (A = stärkstes Makro nach kcal) → faire Startmenge als sanfter Anker.
+          int roleOf(Food f) {
+            final r = potRole[f] ?? "A";
+            if (r == "P") return 0;
+            if (r == "K") return 1;
+            if (r == "F") return 2;
+            final kp = f.protein * 4.1, kc = f.carbs * 4.1, kf = f.fat * 9.3;
+            return kp >= kc && kp >= kf ? 0 : (kc >= kf ? 1 : 2);
+          }
+          final free = [for (var i = 0; i < n; i++) if (fixed[i] == null) i];
+          final cnt = [0, 0, 0];
+          for (final i in free) {
+            cnt[roleOf(pot[i])]++;
+          }
+          final prior = <int, double>{};
+          for (final i in free) {
+            final r = roleOf(pot[i]);
+            final per = mac(pot[i], r);
+            prior[i] = per > 0.5 ? (res[r] / cnt[r] / per).clamp(0.15, 4.0) : 0.5;
+          }
+          const w = [4.1 * 4.1, 4.1 * 4.1, 9.3 * 9.3];
+          const lam = 30.0; // sanfte Bindung an die Rolle, Ziel bleibt dominant
+          final x = {for (final i in free) i: prior[i]!};
+          for (var it = 0; it < 500; it++) {
+            for (final j in free) {
+              final f = pot[j];
+              var num = lam * prior[j]!, den = lam;
+              for (var m = 0; m < 3; m++) {
+                final a = mac(f, m);
+                var r = res[m];
+                for (final k in free) {
+                  if (k != j) r -= mac(pot[k], m) * x[k]!;
+                }
+                num += w[m] * a * r;
+                den += w[m] * a * a;
+              }
+              x[j] = (num / den).clamp(0.15, 4.0);
+            }
+          }
+          return [
+            for (var i = 0; i < n; i++)
+              (pot[i], (((fixed[i] ?? x[i]!) * 100) / 5).round() * 5.0),
+          ];
+        }
+
+        Future<void> potAdd({bool scan = false}) async {
+          final f = scan ? await _scanFoodByBarcode() : await _pickFoodBySearch();
+          if (f == null || pot.contains(f)) return;
+          setG(() => pot.add(f));
+        }
+
+        List<Widget> potView() {
+          final solved = potSolved();
+          Widget roleChip(Food f, String code, String label) {
+            final on = (potRole[f] ?? "A") == code;
+            return GestureDetector(
+              onTap: () => setG(() => potRole[f] = code),
+              child: Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  color: on ? gold.withValues(alpha: 0.15) : null,
+                  border: Border.all(color: on ? gold : Colors.white.withValues(alpha: 0.18)),
+                ),
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                        color: on ? gold : Colors.white60)),
+              ),
+            );
+          }
+
+          return [
+            Text(t("pot_intro"),
+                style: const TextStyle(fontSize: 12, color: Colors.white60, height: 1.35)),
+            const SizedBox(height: 10),
+            for (var i = 0; i < solved.length; i++) ...[
+              if (i > 0) Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(children: [
+                  SizedBox(
+                    width: 56,
+                    child: Text("${solved[i].$2.round()} g",
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                  ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: _foodThumbnail(solved[i].$1, size: 38),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(solved[i].$1.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      macroLine(
+                          solved[i].$1.calories * solved[i].$2 / 100,
+                          solved[i].$1.protein * solved[i].$2 / 100,
+                          solved[i].$1.carbs * solved[i].$2 / 100,
+                          solved[i].$1.fat * solved[i].$2 / 100),
+                      const SizedBox(height: 5),
+                      Row(children: [
+                        roleChip(solved[i].$1, "A", t("pot_role_auto")),
+                        roleChip(solved[i].$1, "P", "P"),
+                        roleChip(solved[i].$1, "K", "K"),
+                        roleChip(solved[i].$1, "F", "F"),
+                      ]),
+                    ]),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 18, color: Colors.white38),
+                    onPressed: () => setG(() {
+                      potRole.remove(solved[i].$1);
+                      pot.remove(solved[i].$1);
+                    }),
+                  ),
+                ]),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: gold,
+                    side: BorderSide(color: gold.withValues(alpha: 0.5)),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(t("pot_add")),
+                  onPressed: () => potAdd(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: gold,
+                  side: BorderSide(color: gold.withValues(alpha: 0.5)),
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                ),
+                onPressed: () => potAdd(scan: true),
+                child: const Icon(Icons.qr_code_scanner, size: 20),
+              ),
+            ]),
+            const SizedBox(height: 70),
+          ];
+        }
+
+        final sel = tab == 2 ? potSolved() : picked();
         double sum(double Function(Food) m) => sel.fold(0.0, (s, e) => s + m(e.$1) * e.$2 / 100);
 
         return SizedBox(
@@ -34288,7 +34478,7 @@ _pickField(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: Row(
                   children: [
-                    for (final e in [(0, t("gen2_tab_combos")), (1, t("gen2_tab_build"))])
+                    for (final e in [(0, t("gen2_tab_combos")), (1, t("gen2_tab_build")), (2, t("pot_tab"))])
                       Expanded(
                         child: GestureDetector(
                           onTap: () => setG(() => tab = e.$1),
@@ -34319,13 +34509,13 @@ _pickField(
                 )
               else ...[
                 const SizedBox(height: 10),
-                for (final w in (tab == 0 ? combosView() : builderView()))
+                for (final w in (tab == 0 ? combosView() : (tab == 2 ? potView() : builderView())))
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: w),
               ],
                   ],
                 ),
               ),
-              if (tab == 1 && sel.isNotEmpty)
+              if (tab >= 1 && sel.isNotEmpty)
                 SafeArea(
                   top: false,
                   child: Container(
