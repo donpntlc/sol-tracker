@@ -4394,6 +4394,18 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   /// Lebensmittel aus der Datenbank wählen: durchblättern nach Kategorie, optional suchen.
+  /// Barcode scannen → vorhandenes Lebensmittel oder Vorschau (neu anlegen) → Food.
+  Future<Food?> _scanFoodByBarcode() async {
+    final fetch = await _barcodeOpenFoodLookup();
+    if (fetch == null || !mounted) return null;
+    if (fetch.barcode.isNotEmpty) {
+      for (final f in foodDatabase) {
+        if (_sameBarcode(f.offBarcode, fetch.barcode)) return f;
+      }
+    }
+    return _showOffPreviewFromOff(fetch);
+  }
+
   Future<Food?> _pickFoodBySearch({String initialCat = "Alle"}) async {
     var q = "";
     var cat = initialCat;
@@ -4439,14 +4451,35 @@ class _MainScreenState extends State<MainScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: TextField(
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        hintText: t("track_search_hint"),
-                        isDense: true,
+                    child: Row(children: [
+                      Expanded(
+                        child: TextField(
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search, size: 20),
+                            hintText: t("track_search_hint"),
+                            isDense: true,
+                          ),
+                          onChanged: (v) => setL(() => q = v),
+                        ),
                       ),
-                      onChanged: (v) => setL(() => q = v),
-                    ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () async {
+                          final f = await _scanFoodByBarcode();
+                          if (f != null && ctx.mounted) Navigator.pop(ctx, f);
+                        },
+                        child: Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: gold.withValues(alpha: 0.5)),
+                          ),
+                          child: const Icon(Icons.qr_code_scanner, color: gold, size: 22),
+                        ),
+                      ),
+                    ]),
                   ),
                   SizedBox(
                     height: 38,
@@ -33828,9 +33861,11 @@ _pickField(
         }
 
         // Eigenes Lebensmittel wählen (z. B. was im Kühlschrank ist), optional feste Menge.
-        Future<void> pickOwn(int step) async {
-          final f = await _pickFoodBySearch(
-              initialCat: step == 0 ? "Protein" : (step == 1 ? "Carbs" : "Fett"));
+        Future<void> pickOwn(int step, {bool scan = false}) async {
+          final f = scan
+              ? await _scanFoodByBarcode()
+              : await _pickFoodBySearch(
+                  initialCat: step == 0 ? "Protein" : (step == 1 ? "Carbs" : "Fett"));
           if (f == null) return;
           // Passende Menge vorausfüllen (änderbar), Nährwerte live.
           final cur = amounts();
@@ -33894,6 +33929,34 @@ _pickField(
           });
         }
 
+        Future<void> addExtra(Food? f) async {
+          if (f == null) return;
+          final def = _defaultPortion(f).$2;
+          final gCtrl = TextEditingController(text: def.round().toString());
+          if (!ctx.mounted) return;
+          final g = await showDialog<double?>(
+            context: ctx,
+            builder: (d) => AlertDialog(
+              title: Text(f.name, style: const TextStyle(fontSize: 17)),
+              content: TextField(
+                controller: gCtrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: t("shop_quantity"), suffixText: "g"),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d), child: Text(t("cancel"))),
+                FilledButton(
+                  onPressed: () => Navigator.pop(d, double.tryParse(gCtrl.text.replaceAll(",", "."))),
+                  child: Text(t("gen2_own_take")),
+                ),
+              ],
+            ),
+          );
+          if (g == null || g <= 0) return;
+          setG(() => extras.add((f, g)));
+        }
+
         Widget ownRow(int step) => InkWell(
               onTap: () => pickOwn(step),
               borderRadius: BorderRadius.circular(10),
@@ -33910,6 +33973,14 @@ _pickField(
                   Expanded(
                     child: Text(t("gen2_own_pick"),
                         style: const TextStyle(color: gold, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => pickOwn(step, scan: true),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Icon(Icons.qr_code_scanner, size: 20, color: gold),
+                    ),
                   ),
                 ]),
               ),
@@ -34013,6 +34084,37 @@ _pickField(
                 ]),
               ),
             InkWell(
+              onTap: () async {
+                final f = await _pickFoodBySearch();
+                await addExtra(f);
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: gold.withValues(alpha: 0.35)),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.add, size: 18, color: gold),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(t("gen2_more_add"),
+                        style: const TextStyle(color: gold, fontWeight: FontWeight.w600, fontSize: 13.5)),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () async => addExtra(await _scanFoodByBarcode()),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Icon(Icons.qr_code_scanner, size: 20, color: gold),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            if (false) InkWell(
               onTap: () async {
                 final f = await _pickFoodBySearch();
                 if (f == null) return;
